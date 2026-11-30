@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Request
-        uses: Pigbibi/PrGovernance/pr-governance@907bf6199947871d42e0d7220a9b413dfc1b0490
+        uses: Pigbibi/PrGovernance/pr-governance@5f42fa896c18a2b2829c22f6cceb91cf245ba4d3
         env:
           GOVERNANCE_REVIEWERS_JSON: ${{ vars.GOVERNANCE_REVIEWERS_JSON }}
           GOVERNANCE_DISPATCH_MENTIONS_JSON: ${{ vars.GOVERNANCE_DISPATCH_MENTIONS_JSON }}
