@@ -10,6 +10,84 @@ import {
   previewUrl,
 } from "./api.js";
 
+const THEME_KEY = "photocull-theme";
+const LANG_KEY = "photocull-lang";
+
+const DICT = {
+  "zh-CN": {
+    subtitle: "旅拍连拍精选",
+    loading: "正在加载…",
+    loginTitle: "PhotoCull",
+    loginDesc: "快速对比连拍照片，一键保留清晰成片并清理重复废片。",
+    loginBtn: "使用 GitHub 登录",
+    loginDisabled: "暂未开放登录。",
+    refresh: "刷新",
+    logout: "退出",
+    statPending: "待审组数",
+    statRelease: "预计释放",
+    statSynced: "已同步精选",
+    tabPending: "待审",
+    tabHistory: "历史记录",
+    close: "关闭",
+    gotIt: "知道了",
+    bulkHint: "点击照片切换「保留 / 淘汰」",
+    submitting: "提交中…",
+    approveAll: "全部按 AI 推荐确认",
+    emptyPendingTitle: "当前没有待审连拍",
+    emptyPendingDesc: "新照片同步后会出现在这里。",
+    emptyHistoryTitle: "暂无已确认记录",
+    emptyHistoryDesc: "确认待审组后，进度与结果会显示在这里。",
+    albumLabel: "相册",
+    keep: "保留",
+    trash: "淘汰",
+    zoom: "放大",
+    themeAuto: "自动",
+    themeLight: "浅色",
+    themeDark: "深色",
+    stApproved: "待执行",
+    stExecuting: "执行中",
+    stCompleted: "已完成",
+    stPartial: "部分失败",
+    stPending: "待确认",
+  },
+  en: {
+    subtitle: "Burst Culling Lightbox",
+    loading: "Loading…",
+    loginTitle: "PhotoCull",
+    loginDesc: "Compare burst shots side by side, keep the sharpest frame, and clear duplicates.",
+    loginBtn: "Sign in with GitHub",
+    loginDisabled: "Sign-in is currently unavailable.",
+    refresh: "Refresh",
+    logout: "Sign out",
+    statPending: "Pending Sets",
+    statRelease: "Est. Freed",
+    statSynced: "Synced Picks",
+    tabPending: "Pending",
+    tabHistory: "History",
+    close: "Close",
+    gotIt: "Dismiss",
+    bulkHint: "Click any photo to toggle Keep / Reject",
+    submitting: "Submitting…",
+    approveAll: "Approve All AI Picks",
+    emptyPendingTitle: "No pending burst sets",
+    emptyPendingDesc: "New synced photos will appear here.",
+    emptyHistoryTitle: "No confirmed sets yet",
+    emptyHistoryDesc: "Confirmed sets and sync status will appear here.",
+    albumLabel: "Album",
+    keep: "Keep",
+    trash: "Reject",
+    zoom: "Zoom",
+    themeAuto: "Auto",
+    themeLight: "Light",
+    themeDark: "Dark",
+    stApproved: "Queued",
+    stExecuting: "Running",
+    stCompleted: "Completed",
+    stPartial: "Partial",
+    stPending: "Pending",
+  },
+};
+
 function formatBytes(bytes) {
   const num = Number(bytes || 0);
   if (num <= 0) return "0 MB";
@@ -18,22 +96,68 @@ function formatBytes(bytes) {
   return `${(mb / 1024).toFixed(2)} GB`;
 }
 
-function statusBadge(status) {
+function statusBadge(status, t) {
   switch (status) {
     case "approved":
-      return { text: "待 Mac mini 执行", cls: "warn" };
+      return { text: t.stApproved, cls: "warn" };
     case "executing":
-      return { text: "执行中", cls: "warn" };
+      return { text: t.stExecuting, cls: "warn" };
     case "completed":
-      return { text: "已同步清理", cls: "keep" };
+      return { text: t.stCompleted, cls: "keep" };
     case "partial_failed":
-      return { text: "部分失败", cls: "trash" };
+      return { text: t.stPartial, cls: "trash" };
     default:
-      return { text: "待确认", cls: "warn" };
+      return { text: t.stPending, cls: "warn" };
   }
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      return v === "light" || v === "dark" ? v : "system";
+    } catch {
+      return "system";
+    }
+  });
+  const [lang, setLang] = useState(() => {
+    try {
+      return localStorage.getItem(LANG_KEY) === "en" ? "en" : "zh-CN";
+    } catch {
+      return "zh-CN";
+    }
+  });
+  const t = DICT[lang] || DICT["zh-CN"];
+
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.setAttribute("data-theme", theme);
+      if (meta) meta.content = theme;
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      if (meta) meta.content = "light dark";
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  function cycleTheme() {
+    const next = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+    setTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch {}
+  }
+
+  function toggleLang() {
+    const next = lang === "zh-CN" ? "en" : "zh-CN";
+    setLang(next);
+    try { localStorage.setItem(LANG_KEY, next); } catch {}
+  }
+
+  const themeLabel = theme === "light" ? t.themeLight : theme === "dark" ? t.themeDark : t.themeAuto;
+
   const [auth, setAuth] = useState({ loading: true, authenticated: false, login_enabled: false, user: null });
   const [tab, setTab] = useState("pending");
   const [overview, setOverview] = useState(null);
@@ -129,7 +253,7 @@ export default function App() {
         album_name: draft.album_name,
         decisions: draft.decisions,
       });
-      setNotice(`已确认「${cluster.title}」，Mac mini 下次轮询将自动清理并同步精选。`);
+      setNotice(lang === "en" ? `Confirmed "${cluster.title}".` : `已确认「${cluster.title}」。`);
       await loadData();
     } catch (err) {
       setError(err.message || "确认失败");
@@ -162,7 +286,7 @@ export default function App() {
     return (
       <div className="app-shell">
         <div className="empty-card">
-          <p>正在连接 PhotoCull...</p>
+          <p>{t.loading}</p>
         </div>
       </div>
     );
@@ -171,17 +295,28 @@ export default function App() {
   if (!auth.authenticated) {
     return (
       <div className="app-shell">
+        <header className="topbar">
+          <div className="brand-row">
+            <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" width="28" height="28" />
+            <div className="brand">
+              <h1>{t.loginTitle}</h1>
+              <p>{t.subtitle}</p>
+            </div>
+          </div>
+          <div className="topbar-actions">
+            <button className="btn btn-ghost" type="button" onClick={cycleTheme}>{themeLabel}</button>
+            <button className="btn btn-ghost" type="button" onClick={toggleLang}>{lang === "en" ? "中文" : "EN"}</button>
+          </div>
+        </header>
         <div className="login-card">
-          <h2>PhotoCull · 旅拍精选台</h2>
-          <p>
-            OneDrive 原片由 Mac mini 自动聚类与 AI 初筛，确认后移入回收站并同步精选到 Google Photos。
-          </p>
+          <h2>{t.loginTitle}</h2>
+          <p>{t.loginDesc}</p>
           {auth.login_enabled ? (
             <a className="btn btn-primary" href="/api/auth/login">
-              使用 GitHub 登录
+              {t.loginBtn}
             </a>
           ) : (
-            <p>Worker 尚未配置 GitHub OAuth 密钥，请按 docs/setup.md 完成配置。</p>
+            <p>{t.loginDisabled}</p>
           )}
         </div>
       </div>
@@ -191,31 +326,36 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand">
-          <h1>PhotoCull</h1>
-          <p>{auth.user?.login ? `@${auth.user.login}` : "旅拍精选台"}</p>
+        <div className="brand-row">
+          <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" width="28" height="28" />
+          <div className="brand">
+            <h1>PhotoCull</h1>
+            <p>{auth.user?.login ? `@${auth.user.login}` : t.subtitle}</p>
+          </div>
         </div>
         <div className="topbar-actions">
+          <button className="btn btn-ghost" type="button" onClick={cycleTheme}>{themeLabel}</button>
+          <button className="btn btn-ghost" type="button" onClick={toggleLang}>{lang === "en" ? "中文" : "EN"}</button>
           <button className="btn btn-ghost" type="button" onClick={loadData}>
-            刷新
+            {t.refresh}
           </button>
           <button className="btn btn-ghost" type="button" onClick={handleLogout}>
-            退出
+            {t.logout}
           </button>
         </div>
       </header>
 
-      <section className="stats-grid" aria-label="概览统计">
+      <section className="stats-grid" aria-label={t.statPending}>
         <div className="stat-card">
-          <div className="stat-label">待审组数</div>
+          <div className="stat-label">{t.statPending}</div>
           <div className="stat-value">{overview?.pending_clusters ?? 0}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">预计释放</div>
+          <div className="stat-label">{t.statRelease}</div>
           <div className="stat-value">{formatBytes(overview?.pending_trash_bytes)}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">已传 Google Photos</div>
+          <div className="stat-label">{t.statSynced}</div>
           <div className="stat-value">{overview?.synced_gphotos_photos ?? 0}</div>
         </div>
       </section>
@@ -226,14 +366,14 @@ export default function App() {
           className={`tab-btn ${tab === "pending" ? "active" : ""}`}
           onClick={() => setTab("pending")}
         >
-          待审 ({pendingClusters.length})
+          {t.tabPending} ({pendingClusters.length})
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === "history" ? "active" : ""}`}
           onClick={() => setTab("history")}
         >
-          已确认 / 记录 ({historyClusters.length})
+          {t.tabHistory} ({historyClusters.length})
         </button>
       </div>
 
@@ -241,7 +381,7 @@ export default function App() {
         <div className="banner error" role="alert">
           <span>{error}</span>
           <button className="btn btn-ghost" type="button" onClick={() => setError(null)}>
-            关闭
+            {t.close}
           </button>
         </div>
       )}
@@ -250,7 +390,7 @@ export default function App() {
         <div className="banner" role="status">
           <span>{notice}</span>
           <button className="btn btn-ghost" type="button" onClick={() => setNotice(null)}>
-            知道了
+            {t.gotIt}
           </button>
         </div>
       )}
@@ -259,22 +399,22 @@ export default function App() {
         <>
           {pendingClusters.length > 0 && (
             <div className="bulk-bar">
-              <span>轻点照片可切换「保留 / 淘汰」</span>
+              <span>{t.bulkHint}</span>
               <button
                 type="button"
                 className="btn btn-secondary"
                 disabled={busyId === "ALL"}
                 onClick={handleApproveAll}
               >
-                {busyId === "ALL" ? "提交中..." : "全部按 AI 推荐确认"}
+                {busyId === "ALL" ? t.submitting : t.approveAll}
               </button>
             </div>
           )}
 
           {pendingClusters.length === 0 ? (
             <div className="empty-card">
-              <h2>当前没有待审连拍</h2>
-              <p>小米 14T 新拍的照片备份到 OneDrive 后，Mac mini 后台会在下次扫描后自动推送到此处。</p>
+              <h2>{t.emptyPendingTitle}</h2>
+              <p>{t.emptyPendingDesc}</p>
             </div>
           ) : (
             <div className="cluster-list">
@@ -400,7 +540,7 @@ export default function App() {
             </div>
           ) : (
             historyClusters.map((c) => {
-              const sb = statusBadge(c.status);
+              const sb = statusBadge(c.status, t);
               return (
                 <article className="history-item" key={c.id}>
                   <div className="history-top">
