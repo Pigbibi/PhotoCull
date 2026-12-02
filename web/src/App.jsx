@@ -37,6 +37,15 @@ const DICT = {
     pendingReason: "待确认",
     recentLogs: "最近执行日志",
     loadErr: "加载数据失败",
+    loadErrTitle: "暂时加载不了",
+    loadErrDesc: "照片和已做的选择都没有改变。请检查网络后重试。",
+    retry: "重试",
+    notFoundTitle: "没有这个页面",
+    notFoundDesc: "链接可能写错了，或页面已经移动。",
+    goHome: "返回审片",
+    imageErr: "预览图加载失败，先不要判断这一张",
+    imageBlocked: "有预览图没加载出来，暂时不能确认本组。",
+    reloadImages: "重新加载预览图",
     confirmErr: "确认失败",
     approveAllErr: "批量确认失败",
     fmtApproveAllNotice: (count) => `已按 AI 推荐批量确认 ${count} 组连拍。`,
@@ -88,6 +97,15 @@ const DICT = {
     pendingReason: "Pending review",
     recentLogs: "Recent Activity Logs",
     loadErr: "Failed to load data",
+    loadErrTitle: "Could not load your photos",
+    loadErrDesc: "Your photos and choices are unchanged. Check the connection and try again.",
+    retry: "Try again",
+    notFoundTitle: "Page not found",
+    notFoundDesc: "The link may be wrong, or the page has moved.",
+    goHome: "Back to review",
+    imageErr: "Preview failed to load. Do not judge this photo yet.",
+    imageBlocked: "Some previews failed to load, so this set cannot be confirmed yet.",
+    reloadImages: "Reload previews",
     confirmErr: "Confirmation failed",
     approveAllErr: "Bulk confirmation failed",
     fmtApproveAllNotice: (count) => `Confirmed ${count} burst sets with AI picks.`,
@@ -197,13 +215,17 @@ export default function App() {
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [position, setPosition] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadData = useCallback(async () => {
     setError(null);
     try {
       const me = await fetchAuthMe();
-      setAuth({ loading: false, ...me });
-      if (!me.authenticated) return;
+      if (!me.authenticated) {
+        setLoadFailed(false);
+        setAuth({ loading: false, ...me });
+        return;
+      }
 
       const [pendingRes, historyRes, logsRes] = await Promise.all([
         fetchClusters("pending_review"),
@@ -211,6 +233,8 @@ export default function App() {
         fetchLogs(30),
       ]);
       const pending = pendingRes.clusters || [];
+      setLoadFailed(false);
+      setAuth({ loading: false, ...me });
       setPendingClusters(pending);
       setHistoryClusters(historyRes.clusters || []);
       setLogs(logsRes.logs || []);
@@ -232,7 +256,8 @@ export default function App() {
       });
     } catch (err) {
       setAuth((prev) => ({ ...prev, loading: false }));
-      setError(err.message || t.loadErr);
+      setLoadFailed(true);
+      setError(err.status ? err.message || t.loadErr : t.loadErr);
     }
   }, [t.loadErr]);
 
@@ -272,7 +297,7 @@ export default function App() {
       setNotice(lang === "en" ? `Confirmed "${cluster.title}".` : `已确认「${cluster.title}」。`);
       await loadData();
     } catch (err) {
-      setError(err.message || t.confirmErr);
+      setError(err.status ? err.message || t.confirmErr : t.confirmErr);
     } finally {
       setBusyId(null);
     }
@@ -288,7 +313,7 @@ export default function App() {
       setNotice(t.fmtApproveAllNotice(res.approved_count || 0));
       await loadData();
     } catch (err) {
-      setError(err.message || t.approveAllErr);
+      setError(err.status ? err.message || t.approveAllErr : t.approveAllErr);
     } finally {
       setBusyId(null);
     }
@@ -300,7 +325,8 @@ export default function App() {
   }
 
   const cluster = pendingClusters[Math.min(position, pendingClusters.length - 1)];
-  const reviewing = auth.authenticated && tab === "pending" && cluster;
+  const notFound = window.location.pathname !== "/";
+  const reviewing = !notFound && auth.authenticated && tab === "pending" && cluster;
   const clusterId = cluster?.id;
   const decideCurrent = useCallback((photoId, action) => decide(clusterId, photoId, action), [decide, clusterId]);
 
@@ -329,7 +355,8 @@ export default function App() {
     </header>
   );
 
-  const messages = (error || notice) && (
+  const fullPageError = loadFailed && !cluster && tab !== "history";
+  const messages = !fullPageError && (error || notice) && (
     <div className="messages">
       {error && (
         <div className="banner error" role="alert">
@@ -347,7 +374,25 @@ export default function App() {
   );
 
   let body;
-  if (auth.loading) {
+  if (notFound) {
+    body = (
+      <main className="message-page">
+        <Strip />
+        <h1>{t.notFoundTitle}</h1>
+        <p>{t.notFoundDesc}</p>
+        <a className="plain-btn" href="/">{t.goHome}</a>
+      </main>
+    );
+  } else if (fullPageError) {
+    body = (
+      <main className="message-page" role="alert">
+        <Strip />
+        <h1>{t.loadErrTitle}</h1>
+        <p>{t.loadErrDesc}</p>
+        <button className="plain-btn" type="button" onClick={loadData}>{t.retry}</button>
+      </main>
+    );
+  } else if (auth.loading) {
     body = <main className="message-page"><p>{t.loading}</p></main>;
   } else if (!auth.authenticated) {
     body = (

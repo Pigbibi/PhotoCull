@@ -82,11 +82,14 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Review: one burst set per screen */
 .review { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 868px) minmax(316px, 1fr); gap: 28px; padding: 4px 28px 24px 20px; }
 .view { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
-.big { min-height: 0; }
+.big { position: relative; min-height: 0; }
+.image-error { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: var(--sheet); text-align: center; }
 .big img { display: block; width: 100%; height: 100%; object-fit: contain; cursor: crosshair; }
 .strip { display: flex; gap: 12px; padding: 5px; overflow-x: auto; }
 .frame { position: relative; flex: 0 0 176px; height: 124px; padding: 0; background: #111; }
 .frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.frame-missing { display: grid; place-items: center; height: 100%; color: #fff; font-size: 22px; }
+.blocked { color: var(--bad); }
 .frame-drop { filter: grayscale(1) brightness(0.72); }
 .frame[aria-current="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
 .frame:focus-visible { outline: 3px solid var(--wax); }
@@ -123,7 +126,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .message-page h1 { margin-top: 12px; font-size: 28px; line-height: 1.3; }
 .message-page p { max-width: 32em; margin-top: 6px; color: var(--ink-2); text-wrap: balance; }
 .message-page .confirm, .plain-btn { margin-top: 24px; }
-.plain-btn { min-height: 48px; padding: 0 22px; border: 1.5px solid var(--ink-2); border-radius: 6px; font-weight: 600; }
+.plain-btn { display: inline-flex; align-items: center; min-height: 48px; color: var(--ink); text-decoration: none; padding: 0 22px; border: 1.5px solid var(--ink-2); border-radius: 6px; font-weight: 600; }
 .strip-art { width: 190px; fill: none; stroke: var(--ink-2); stroke-width: 2; }
 .strip-art .wax { stroke: var(--wax); stroke-width: 5; stroke-linecap: round; }
 .history { width: 100%; max-width: 860px; margin: 0 auto; padding: 16px 20px 64px; }
@@ -159,6 +162,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .side h1 { font-size: 21px; }
   .keys { display: none; }
   .decide { position: fixed; z-index: 5; right: 0; bottom: calc(70px + env(safe-area-inset-bottom)); left: 0; margin: 0; padding: 10px 16px 8px; background: var(--table); }
+  .finish .confirm:disabled { opacity: 1; background: var(--rule); color: var(--ink-2); }
   .finish .confirm { position: fixed; z-index: 6; right: 16px; bottom: calc(10px + env(safe-area-inset-bottom)); left: 16px; width: auto; margin: 0; }
   .app-review::after { content: ""; position: fixed; z-index: 4; right: 0; bottom: 0; left: 0; height: calc(72px + env(safe-area-inset-bottom)); background: var(--table); }
 }

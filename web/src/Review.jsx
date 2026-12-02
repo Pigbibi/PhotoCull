@@ -34,6 +34,11 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
   const [index, setIndex] = useState(() => Math.max(0, photos.findIndex((p) => p.recommended_action === "keep")));
   const [point, setPoint] = useState({ x: 50, y: 50 });
   const strip = useRef(null);
+  const [failed, setFailed] = useState({});
+  const [attempt, setAttempt] = useState(0);
+  // Confirming rejects photos, so it needs every preview to be visible first.
+  const blocked = photos.some((p) => failed[p.id]);
+  const markFailed = (id) => setFailed((prev) => ({ ...prev, [id]: true }));
   const current = photos[Math.min(index, photos.length - 1)];
   const best = photos.reduce((a, b) => (Number(b.ai_score) > Number(a.ai_score) ? b : a), photos[0]);
   const other = current === best ? photos.find((p) => p !== best) : best;
@@ -78,7 +83,8 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
     <main className="review">
       <section className="view" aria-label={cluster.title}>
         <div className="big">
-          <img key={current.id} src={previewUrl(current.preview_key)} alt={current.filename} onClick={pickPoint} />
+          <img key={`${current.id}-${attempt}`} src={previewUrl(current.preview_key)} alt={current.filename} onClick={pickPoint} onError={() => markFailed(current.id)} />
+          {failed[current.id] && <p className="image-error" role="alert">{t.imageErr}</p>}
         </div>
         <div className="strip" ref={strip}>
           {photos.map((p, i) => {
@@ -92,7 +98,9 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
                 aria-label={`${caption(p)} ${isKeep ? t.keep : t.trash}`}
                 onClick={() => setIndex(i)}
               >
-                <img src={previewUrl(p.preview_key)} alt="" loading="lazy" />
+                {failed[p.id]
+                  ? <span className="frame-missing" aria-hidden="true">?</span>
+                  : <img key={attempt} src={previewUrl(p.preview_key)} alt="" onError={() => markFailed(p.id)} />}
                 <Mark keep={isKeep} />
               </button>
             );
@@ -121,7 +129,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
         </div>
         <p className="hint keys">{t.keysHint}</p>
 
-        {other && (
+        {other && !blocked && (
           <div className="compare">
             <Crop photo={current} point={point} caption={caption(current)} />
             <Crop photo={other} point={point} caption={caption(other)} />
@@ -131,7 +139,13 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
 
         <div className="finish">
           <p aria-live="polite">{t.fmtSummary(kept, photos.length - kept, formatBytes(freed))}</p>
-          <button type="button" className="confirm" disabled={busy} onClick={onConfirm}>
+          {blocked && (
+            <p className="blocked" role="alert">
+              {t.imageBlocked}{" "}
+              <button type="button" className="text-btn" onClick={() => { setFailed({}); setAttempt((n) => n + 1); }}>{t.reloadImages}</button>
+            </p>
+          )}
+          <button type="button" className="confirm" disabled={busy || blocked} onClick={onConfirm}>
             {busy ? t.submitting : t.confirmSet}
           </button>
           <div className="more">
