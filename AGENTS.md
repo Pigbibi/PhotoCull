@@ -16,7 +16,7 @@
 - `migrations/` — D1 数据库迁移脚本
 - `processor/` — Ubuntu 扫描、dHash 聚类、AI 选优与同步执行器
 - `deploy/systemd/` — Mac mini (`ubuntu-server`) 定时器单元
-- `docs/` — 部署与接入指南
+- `docs/` — 部署与接入指南，界面设计方向见 `docs/design.md`
 - `tests/` — Worker 与 Python 单元测试
 
 ## 本地验证
