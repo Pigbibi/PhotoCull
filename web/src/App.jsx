@@ -44,6 +44,7 @@ const DICT = {
     notFoundDesc: "链接可能写错了，或页面已经移动。",
     goHome: "返回审片",
     imageErr: "预览图加载失败，先不要判断这一张",
+    imagesLoading: "正在加载预览图",
     imageBlocked: "有预览图没加载出来，暂时不能确认本组。",
     reloadImages: "重新加载预览图",
     confirmErr: "确认失败",
@@ -59,7 +60,7 @@ const DICT = {
     prevSet: "上一组",
     skipSet: "先看下一组",
     checkNew: "检查新照片",
-    approveAllAsk: (count) => `将按 AI 推荐确认全部 ${count} 组，你在页面上的改动不会生效。继续吗？`,
+    approveAllAsk: "将按 AI 推荐确认所有待审组，包括还没显示在页面上的组。你在页面上的改动不会生效。继续吗？",
     fmtProgress: (n, total) => `第 ${n} 组，共 ${total} 组`,
     fmtPhoto: (n, best) => (best ? `第 ${n} 张（AI 最高分）` : `第 ${n} 张`),
     fmtPhotoMeta: (n, total, score, keep, size) => `第 ${n} 张，共 ${total} 张，AI 评分 ${score}，${keep ? "推荐保留" : "建议淘汰"}，${size}`,
@@ -104,6 +105,7 @@ const DICT = {
     notFoundDesc: "The link may be wrong, or the page has moved.",
     goHome: "Back to review",
     imageErr: "Preview failed to load. Do not judge this photo yet.",
+    imagesLoading: "Loading previews",
     imageBlocked: "Some previews failed to load, so this set cannot be confirmed yet.",
     reloadImages: "Reload previews",
     confirmErr: "Confirmation failed",
@@ -119,7 +121,7 @@ const DICT = {
     prevSet: "Previous set",
     skipSet: "See next set first",
     checkNew: "Check for new photos",
-    approveAllAsk: (count) => `This confirms all ${count} sets with the AI picks and ignores your changes on this page. Continue?`,
+    approveAllAsk: "This confirms every pending set with the AI picks, including sets not shown here yet, and ignores your changes on this page. Continue?",
     fmtProgress: (n, total) => `Set ${n} of ${total}`,
     fmtPhoto: (n, best) => (best ? `Photo ${n} (top AI score)` : `Photo ${n}`),
     fmtPhotoMeta: (n, total, score, keep, size) => `Photo ${n} of ${total}, AI score ${score}, ${keep ? "keep suggested" : "reject suggested"}, ${size}`,
@@ -232,7 +234,8 @@ export default function App() {
         fetchClusters("history"),
         fetchLogs(30),
       ]);
-      const pending = pendingRes.clusters || [];
+      // A set being imported can arrive before its photos; it appears on the next load.
+      const pending = (pendingRes.clusters || []).filter((c) => c.photos.length > 0);
       setLoadFailed(false);
       setAuth({ loading: false, ...me });
       setPendingClusters(pending);
@@ -304,7 +307,7 @@ export default function App() {
   }
 
   async function handleApproveAll() {
-    if (!window.confirm(t.approveAllAsk(pendingClusters.length))) return;
+    if (!window.confirm(t.approveAllAsk)) return;
     setBusyId("ALL");
     setError(null);
     setNotice(null);

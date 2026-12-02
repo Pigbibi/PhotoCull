@@ -35,9 +35,11 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
   const [point, setPoint] = useState({ x: 50, y: 50 });
   const strip = useRef(null);
   const [failed, setFailed] = useState({});
+  const [loaded, setLoaded] = useState({});
   const [attempt, setAttempt] = useState(0);
   // Confirming rejects photos, so it needs every preview to be visible first.
   const blocked = photos.some((p) => failed[p.id]);
+  const ready = !blocked && photos.every((p) => loaded[p.id]);
   const markFailed = (id) => setFailed((prev) => ({ ...prev, [id]: true }));
   const current = photos[Math.min(index, photos.length - 1)];
   const best = photos.reduce((a, b) => (Number(b.ai_score) > Number(a.ai_score) ? b : a), photos[0]);
@@ -100,7 +102,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
               >
                 {failed[p.id]
                   ? <span className="frame-missing" aria-hidden="true">?</span>
-                  : <img key={attempt} src={previewUrl(p.preview_key)} alt="" onError={() => markFailed(p.id)} />}
+                  : <img key={attempt} src={previewUrl(p.preview_key)} alt="" onLoad={() => setLoaded((prev) => ({ ...prev, [p.id]: true }))} onError={() => markFailed(p.id)} />}
                 <Mark keep={isKeep} />
               </button>
             );
@@ -142,11 +144,11 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
           {blocked && (
             <p className="blocked" role="alert">
               {t.imageBlocked}{" "}
-              <button type="button" className="text-btn" onClick={() => { setFailed({}); setAttempt((n) => n + 1); }}>{t.reloadImages}</button>
+              <button type="button" className="text-btn" onClick={() => { setFailed({}); setLoaded({}); setAttempt((n) => n + 1); }}>{t.reloadImages}</button>
             </p>
           )}
-          <button type="button" className="confirm" disabled={busy || blocked} onClick={onConfirm}>
-            {busy ? t.submitting : t.confirmSet}
+          <button type="button" className="confirm" disabled={busy || !ready} onClick={onConfirm}>
+            {busy ? t.submitting : ready || blocked ? t.confirmSet : t.imagesLoading}
           </button>
           <div className="more">
             {total > 1 && <button type="button" className="text-btn" onClick={() => onMove(-1)} disabled={busy || position === 0}>{t.prevSet}</button>}
