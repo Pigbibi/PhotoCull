@@ -235,7 +235,7 @@ export default function App() {
         fetchLogs(30),
       ]);
       // A set being imported can arrive before its photos; it appears on the next load.
-      const pending = (pendingRes.clusters || []).filter((c) => c.photos.length > 0);
+      const pending = (pendingRes.clusters || []).filter((c) => c.photos?.length > 0);
       setLoadFailed(false);
       setAuth({ loading: false, ...me });
       setPendingClusters(pending);
