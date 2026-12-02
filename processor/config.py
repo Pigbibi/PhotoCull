@@ -59,6 +59,9 @@ class Config:
     dhash_max_distance: int
     include_singletons: bool
     local_state_db: Path
+    scan_since_days: int = 30
+    scan_max_items: int = 120
+    scan_max_clusters: int = 20
 
     @classmethod
     def from_env(cls, dotenv_path: str | Path | None = None) -> "Config":
@@ -96,4 +99,7 @@ class Config:
             dhash_max_distance=int(os.getenv("DHASH_MAX_DISTANCE") or "12"),
             include_singletons=_parse_bool(os.getenv("INCLUDE_SINGLETONS"), True),
             local_state_db=Path(os.getenv("LOCAL_STATE_DB") or "./data/state.sqlite3"),
+            scan_since_days=max(0, int(os.getenv("SCAN_SINCE_DAYS") or "30")),
+            scan_max_items=max(0, int(os.getenv("SCAN_MAX_ITEMS") or "120")),
+            scan_max_clusters=max(0, int(os.getenv("SCAN_MAX_CLUSTERS") or "20")),
         )
