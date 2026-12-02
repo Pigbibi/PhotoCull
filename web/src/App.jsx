@@ -5,10 +5,9 @@ import {
   fetchAuthMe,
   fetchClusters,
   fetchLogs,
-  fetchOverview,
   logout,
-  previewUrl,
 } from "./api.js";
+import Review from "./Review.jsx";
 
 const THEME_KEY = "photocull-theme";
 const LANG_KEY = "photocull-lang";
@@ -23,38 +22,49 @@ const DICT = {
     loginDisabled: "暂未开放登录。",
     refresh: "刷新",
     logout: "退出",
-    statPending: "待审组数",
-    statRelease: "预计释放",
-    statSynced: "已同步精选",
-    tabPending: "待审",
     tabHistory: "历史记录",
     close: "关闭",
     gotIt: "知道了",
-    bulkHint: "点击照片切换「保留 / 淘汰」",
     submitting: "提交中…",
-    approveAll: "全部按 AI 推荐确认",
-    emptyPendingTitle: "当前没有待审连拍",
+    approveAll: "全部组按 AI 推荐确认",
+    emptyPendingTitle: "没有要审的连拍",
     emptyPendingDesc: "新照片同步后会出现在这里。",
     emptyHistoryTitle: "暂无已确认记录",
     emptyHistoryDesc: "确认待审组后，进度与结果会显示在这里。",
     albumLabel: "相册",
-    googleAlbum: "Google 相册",
     keep: "保留",
     trash: "淘汰",
-    zoom: "放大",
-    score: "评分",
-    aiRecKeep: "AI 推荐保留",
-    aiRecTrash: "AI 建议淘汰",
-    aiOriginalPrefix: "AI 原判：",
     pendingReason: "待确认",
     recentLogs: "最近执行日志",
-    lightboxHint: "轻点空白处关闭",
     loadErr: "加载数据失败",
+    loadErrTitle: "暂时加载不了",
+    loadErrDesc: "照片和已做的选择都没有改变。请检查网络后重试。",
+    retry: "重试",
+    notFoundTitle: "没有这个页面",
+    notFoundDesc: "链接可能写错了，或页面已经移动。",
+    goHome: "返回审片",
+    imageErr: "预览图加载失败，先不要判断这一张",
+    imagesLoading: "正在加载预览图",
+    imageBlocked: "有预览图没加载出来，暂时不能确认本组。",
+    reloadImages: "重新加载预览图",
     confirmErr: "确认失败",
     approveAllErr: "批量确认失败",
-    fmtClusterMeta: (total, keep, trash) => `共 ${total} 张 · 保留 ${keep} · 淘汰 ${trash}`,
-    fmtConfirmGroup: (keep, trash) => `确认本组（保留 ${keep} · 淘汰 ${trash}）`,
     fmtApproveAllNotice: (count) => `已按 AI 推荐批量确认 ${count} 组连拍。`,
+    settings: "设置",
+    themePrefix: "主题：",
+    back: "返回审片",
+    albumTarget: "保留的照片存到 Google 相册",
+    keysHint: "← → 换片，K 保留，X 淘汰",
+    zoomHint: "点大图，选择要放大对比的位置",
+    confirmSet: "确认本组",
+    prevSet: "上一组",
+    skipSet: "先看下一组",
+    checkNew: "检查新照片",
+    approveAllAsk: "将按 AI 推荐确认所有待审组，包括还没显示在页面上的组。你在页面上的改动不会生效。继续吗？",
+    fmtProgress: (n, total) => `第 ${n} 组，共 ${total} 组`,
+    fmtPhoto: (n, best) => (best ? `第 ${n} 张（AI 最高分）` : `第 ${n} 张`),
+    fmtPhotoMeta: (n, total, score, keep, size) => `第 ${n} 张，共 ${total} 张，AI 评分 ${score}，${keep ? "推荐保留" : "建议淘汰"}，${size}`,
+    fmtSummary: (keep, trash, size) => `保留 ${keep} 张，淘汰 ${trash} 张，预计释放 ${size}`,
     themeAuto: "自动",
     themeLight: "浅色",
     themeDark: "深色",
@@ -73,38 +83,49 @@ const DICT = {
     loginDisabled: "Sign-in is currently unavailable.",
     refresh: "Refresh",
     logout: "Sign out",
-    statPending: "Pending Sets",
-    statRelease: "Est. Freed",
-    statSynced: "Synced Picks",
-    tabPending: "Pending",
     tabHistory: "History",
     close: "Close",
     gotIt: "Dismiss",
-    bulkHint: "Click any photo to toggle Keep / Reject",
     submitting: "Submitting…",
-    approveAll: "Approve All AI Picks",
-    emptyPendingTitle: "No pending burst sets",
-    emptyPendingDesc: "New synced photos will appear here.",
+    approveAll: "Confirm all sets with AI picks",
+    emptyPendingTitle: "No bursts to review",
+    emptyPendingDesc: "New photos appear here after they sync.",
     emptyHistoryTitle: "No confirmed sets yet",
     emptyHistoryDesc: "Confirmed sets and sync status will appear here.",
     albumLabel: "Album",
-    googleAlbum: "Google Album",
     keep: "Keep",
     trash: "Reject",
-    zoom: "Zoom",
-    score: "Score",
-    aiRecKeep: "AI Pick",
-    aiRecTrash: "AI Reject",
-    aiOriginalPrefix: "AI: ",
     pendingReason: "Pending review",
     recentLogs: "Recent Activity Logs",
-    lightboxHint: "Click anywhere to close",
     loadErr: "Failed to load data",
+    loadErrTitle: "Could not load your photos",
+    loadErrDesc: "Your photos and choices are unchanged. Check the connection and try again.",
+    retry: "Try again",
+    notFoundTitle: "Page not found",
+    notFoundDesc: "The link may be wrong, or the page has moved.",
+    goHome: "Back to review",
+    imageErr: "Preview failed to load. Do not judge this photo yet.",
+    imagesLoading: "Loading previews",
+    imageBlocked: "Some previews failed to load, so this set cannot be confirmed yet.",
+    reloadImages: "Reload previews",
     confirmErr: "Confirmation failed",
     approveAllErr: "Bulk confirmation failed",
-    fmtClusterMeta: (total, keep, trash) => `${total} shots · Keep ${keep} · Reject ${trash}`,
-    fmtConfirmGroup: (keep, trash) => `Confirm Set (Keep ${keep} · Reject ${trash})`,
     fmtApproveAllNotice: (count) => `Confirmed ${count} burst sets with AI picks.`,
+    settings: "Settings",
+    themePrefix: "Theme: ",
+    back: "Back to review",
+    albumTarget: "Save kept photos to Google album",
+    keysHint: "← → to move, K to keep, X to reject",
+    zoomHint: "Click the photo to choose the area to compare",
+    confirmSet: "Confirm this set",
+    prevSet: "Previous set",
+    skipSet: "See next set first",
+    checkNew: "Check for new photos",
+    approveAllAsk: "This confirms every pending set with the AI picks, including sets not shown here yet, and ignores your changes on this page. Continue?",
+    fmtProgress: (n, total) => `Set ${n} of ${total}`,
+    fmtPhoto: (n, best) => (best ? `Photo ${n} (top AI score)` : `Photo ${n}`),
+    fmtPhotoMeta: (n, total, score, keep, size) => `Photo ${n} of ${total}, AI score ${score}, ${keep ? "keep suggested" : "reject suggested"}, ${size}`,
+    fmtSummary: (keep, trash, size) => `Keep ${keep}, reject ${trash}, frees about ${size}`,
     themeAuto: "Auto",
     themeLight: "Light",
     themeDark: "Dark",
@@ -150,10 +171,10 @@ export default function App() {
   });
   const [lang, setLang] = useState(() => {
     try {
-      return localStorage.getItem(LANG_KEY) === "en" ? "en" : "zh-CN";
-    } catch {
-      return "zh-CN";
-    }
+      const saved = localStorage.getItem(LANG_KEY);
+      if (saved === "en" || saved === "zh-CN") return saved;
+    } catch {}
+    return (navigator.language || "").toLowerCase().startsWith("zh") ? "zh-CN" : "en";
   });
   const t = DICT[lang] || DICT["zh-CN"];
 
@@ -188,7 +209,6 @@ export default function App() {
 
   const [auth, setAuth] = useState({ loading: true, authenticated: false, login_enabled: false, user: null });
   const [tab, setTab] = useState("pending");
-  const [overview, setOverview] = useState(null);
   const [pendingClusters, setPendingClusters] = useState([]);
   const [historyClusters, setHistoryClusters] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -196,23 +216,28 @@ export default function App() {
   const [busyId, setBusyId] = useState(null);
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
-  const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const [position, setPosition] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const loadData = useCallback(async () => {
     setError(null);
     try {
       const me = await fetchAuthMe();
-      setAuth({ loading: false, ...me });
-      if (!me.authenticated) return;
+      if (!me.authenticated) {
+        setLoadFailed(false);
+        setAuth({ loading: false, ...me });
+        return;
+      }
 
-      const [ov, pendingRes, historyRes, logsRes] = await Promise.all([
-        fetchOverview(),
+      const [pendingRes, historyRes, logsRes] = await Promise.all([
         fetchClusters("pending_review"),
         fetchClusters("history"),
         fetchLogs(30),
       ]);
-      setOverview(ov);
-      const pending = pendingRes.clusters || [];
+      // A set being imported can arrive before its photos; it appears on the next load.
+      const pending = (pendingRes.clusters || []).filter((c) => c.photos?.length > 0);
+      setLoadFailed(false);
+      setAuth({ loading: false, ...me });
       setPendingClusters(pending);
       setHistoryClusters(historyRes.clusters || []);
       setLogs(logsRes.logs || []);
@@ -234,7 +259,8 @@ export default function App() {
       });
     } catch (err) {
       setAuth((prev) => ({ ...prev, loading: false }));
-      setError(err.message || t.loadErr);
+      setLoadFailed(true);
+      setError(err.status ? err.message || t.loadErr : t.loadErr);
     }
   }, [t.loadErr]);
 
@@ -242,23 +268,13 @@ export default function App() {
     loadData();
   }, [loadData]);
 
-  function togglePhoto(clusterId, photoId) {
+  const decide = useCallback((clusterId, photoId, action) => {
     setDrafts((prev) => {
       const current = prev[clusterId];
       if (!current) return prev;
-      const curAction = current.decisions[photoId] || "keep";
-      return {
-        ...prev,
-        [clusterId]: {
-          ...current,
-          decisions: {
-            ...current.decisions,
-            [photoId]: curAction === "keep" ? "trash" : "keep",
-          },
-        },
-      };
+      return { ...prev, [clusterId]: { ...current, decisions: { ...current.decisions, [photoId]: action } } };
     });
-  }
+  }, []);
 
   function updateAlbumName(clusterId, value) {
     setDrafts((prev) => ({
@@ -284,13 +300,14 @@ export default function App() {
       setNotice(lang === "en" ? `Confirmed "${cluster.title}".` : `已确认「${cluster.title}」。`);
       await loadData();
     } catch (err) {
-      setError(err.message || t.confirmErr);
+      setError(err.status ? err.message || t.confirmErr : t.confirmErr);
     } finally {
       setBusyId(null);
     }
   }
 
   async function handleApproveAll() {
+    if (!window.confirm(t.approveAllAsk)) return;
     setBusyId("ALL");
     setError(null);
     setNotice(null);
@@ -299,7 +316,7 @@ export default function App() {
       setNotice(t.fmtApproveAllNotice(res.approved_count || 0));
       await loadData();
     } catch (err) {
-      setError(err.message || t.approveAllErr);
+      setError(err.status ? err.message || t.approveAllErr : t.approveAllErr);
     } finally {
       setBusyId(null);
     }
@@ -310,310 +327,166 @@ export default function App() {
     await loadData();
   }
 
-  if (auth.loading) {
-    return (
-      <div className="app-shell">
-        <div className="empty-card">
-          <p>{t.loading}</p>
-        </div>
-      </div>
-    );
-  }
+  const cluster = pendingClusters[Math.min(position, pendingClusters.length - 1)];
+  const notFound = window.location.pathname !== "/";
+  const reviewing = !notFound && auth.authenticated && tab === "pending" && cluster;
+  const clusterId = cluster?.id;
+  const decideCurrent = useCallback((photoId, action) => decide(clusterId, photoId, action), [decide, clusterId]);
 
-  if (!auth.authenticated) {
-    return (
-      <div className="app-shell">
-        <header className="topbar">
-          <div className="brand-row">
-            <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" width="28" height="28" />
-            <div className="brand">
-              <h1>{t.loginTitle}</h1>
-              <p>{t.subtitle}</p>
-            </div>
-          </div>
-          <div className="topbar-actions">
-            <button className="btn btn-ghost" type="button" onClick={cycleTheme}>{themeLabel}</button>
-            <button className="btn btn-ghost" type="button" onClick={toggleLang}>{lang === "en" ? "中文" : "EN"}</button>
-          </div>
-        </header>
-        <div className="login-card">
-          <h2>{t.loginTitle}</h2>
-          <p>{t.loginDesc}</p>
-          {auth.login_enabled ? (
-            <a className="btn btn-primary" href="/api/auth/login">
-              {t.loginBtn}
-            </a>
-          ) : (
-            <p>{t.loginDisabled}</p>
+  const header = (
+    <header className="topbar">
+      <img src="/favicon.svg" alt="" width="32" height="32" />
+      <strong className="brand">PhotoCull</strong>
+      {reviewing && <span className="progress">{t.fmtProgress(pendingClusters.indexOf(cluster) + 1, pendingClusters.length)}</span>}
+      {auth.authenticated && tab === "history" && (
+        <button className="text-btn" type="button" onClick={() => setTab("pending")}>{t.back}</button>
+      )}
+      <details className="settings">
+        <summary>{t.settings}</summary>
+        <div className="menu">
+          <button type="button" onClick={toggleLang}>{lang === "en" ? "中文" : "English"}</button>
+          <button type="button" onClick={cycleTheme}>{t.themePrefix}{themeLabel}</button>
+          {auth.authenticated && (
+            <>
+              <button type="button" onClick={(e) => { setTab("history"); e.currentTarget.closest("details").open = false; }}>{t.tabHistory} ({historyClusters.length})</button>
+              <button type="button" onClick={loadData}>{t.refresh}</button>
+              <button type="button" onClick={handleLogout}>{t.logout}{auth.user?.login ? ` @${auth.user.login}` : ""}</button>
+            </>
           )}
         </div>
-      </div>
+      </details>
+    </header>
+  );
+
+  const fullPageError = loadFailed && !cluster && tab !== "history";
+  const messages = !fullPageError && (error || notice) && (
+    <div className="messages">
+      {error && (
+        <div className="banner error" role="alert">
+          <span>{error}</span>
+          <button className="text-btn" type="button" onClick={() => setError(null)}>{t.close}</button>
+        </div>
+      )}
+      {notice && (
+        <div className="banner" role="status">
+          <span>{notice}</span>
+          <button className="text-btn" type="button" onClick={() => setNotice(null)}>{t.gotIt}</button>
+        </div>
+      )}
+    </div>
+  );
+
+  let body;
+  if (notFound) {
+    body = (
+      <main className="message-page">
+        <Strip />
+        <h1>{t.notFoundTitle}</h1>
+        <p>{t.notFoundDesc}</p>
+        <a className="plain-btn" href="/">{t.goHome}</a>
+      </main>
+    );
+  } else if (fullPageError) {
+    body = (
+      <main className="message-page" role="alert">
+        <Strip />
+        <h1>{t.loadErrTitle}</h1>
+        <p>{t.loadErrDesc}</p>
+        <button className="plain-btn" type="button" onClick={loadData}>{t.retry}</button>
+      </main>
+    );
+  } else if (auth.loading) {
+    body = <main className="message-page"><p>{t.loading}</p></main>;
+  } else if (!auth.authenticated) {
+    body = (
+      <main className="message-page">
+        <Strip />
+        <h1>{t.loginTitle}</h1>
+        <p>{t.loginDesc}</p>
+        {auth.login_enabled
+          ? <a className="confirm" href="/api/auth/login">{t.loginBtn}</a>
+          : <p>{t.loginDisabled}</p>}
+      </main>
+    );
+  } else if (tab === "history") {
+    body = (
+      <main className="history">
+        <h1>{t.tabHistory}</h1>
+        {historyClusters.length === 0 && (
+          <p className="hint">{t.emptyHistoryTitle}{lang === "en" ? ". " : "。"}{t.emptyHistoryDesc}</p>
+        )}
+        {historyClusters.map((c) => {
+          const sb = statusBadge(c.status, t);
+          return (
+            <article key={c.id}>
+              <h2>{c.title} <span className={`badge ${sb.cls}`}>{sb.text}</span></h2>
+              <p className="hint">{t.albumLabel}: {c.album_name}</p>
+              <ul>
+                {c.photos.map((p) => (
+                  <li key={p.id}>
+                    <span>{p.filename}</span>
+                    <span>{p.effective_action === "keep" ? t.keep : t.trash}, OneDrive: {p.onedrive_status}, Google Photos: {p.gphotos_status}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          );
+        })}
+        {logs.length > 0 && (
+          <section>
+            <h2>{t.recentLogs}</h2>
+            <ul>
+              {logs.map((l) => (
+                <li key={l.id}><span>{l.cluster_title || l.cluster_id}</span><span>[{l.outcome}] {l.action}: {l.detail}</span></li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    );
+  } else if (!cluster) {
+    body = (
+      <main className="message-page">
+        <Strip />
+        <h1>{t.emptyPendingTitle}</h1>
+        <p>{t.emptyPendingDesc}</p>
+        <button className="plain-btn" type="button" onClick={loadData}>{t.checkNew}</button>
+      </main>
+    );
+  } else {
+    body = (
+      <Review
+        key={cluster.id}
+        t={t}
+        cluster={cluster}
+        position={pendingClusters.indexOf(cluster)}
+        total={pendingClusters.length}
+        draft={drafts[cluster.id] || { album_name: cluster.album_name, decisions: {} }}
+        busy={busyId !== null}
+        formatBytes={formatBytes}
+        onDecide={decideCurrent}
+        onAlbum={(value) => updateAlbumName(cluster.id, value)}
+        onConfirm={() => handleConfirmCluster(cluster)}
+        onApproveAll={handleApproveAll}
+        onMove={(step) => setPosition(pendingClusters.indexOf(cluster) + step)}
+      />
     );
   }
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand-row">
-          <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" width="28" height="28" />
-          <div className="brand">
-            <h1>PhotoCull</h1>
-            <p>{auth.user?.login ? `@${auth.user.login}` : t.subtitle}</p>
-          </div>
-        </div>
-        <div className="topbar-actions">
-          <button className="btn btn-ghost" type="button" onClick={cycleTheme}>{themeLabel}</button>
-          <button className="btn btn-ghost" type="button" onClick={toggleLang}>{lang === "en" ? "中文" : "EN"}</button>
-          <button className="btn btn-ghost" type="button" onClick={loadData}>
-            {t.refresh}
-          </button>
-          <button className="btn btn-ghost" type="button" onClick={handleLogout}>
-            {t.logout}
-          </button>
-        </div>
-      </header>
-
-      <section className="stats-grid" aria-label={t.statPending}>
-        <div className="stat-card">
-          <div className="stat-label">{t.statPending}</div>
-          <div className="stat-value">{overview?.pending_clusters ?? 0}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">{t.statRelease}</div>
-          <div className="stat-value">{formatBytes(overview?.pending_trash_bytes)}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">{t.statSynced}</div>
-          <div className="stat-value">{overview?.synced_gphotos_photos ?? 0}</div>
-        </div>
-      </section>
-
-      <div className="tabs" role="tablist">
-        <button
-          type="button"
-          className={`tab-btn ${tab === "pending" ? "active" : ""}`}
-          onClick={() => setTab("pending")}
-        >
-          {t.tabPending} ({pendingClusters.length})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${tab === "history" ? "active" : ""}`}
-          onClick={() => setTab("history")}
-        >
-          {t.tabHistory} ({historyClusters.length})
-        </button>
-      </div>
-
-      {error && (
-        <div className="banner error" role="alert">
-          <span>{error}</span>
-          <button className="btn btn-ghost" type="button" onClick={() => setError(null)}>
-            {t.close}
-          </button>
-        </div>
-      )}
-
-      {notice && (
-        <div className="banner" role="status">
-          <span>{notice}</span>
-          <button className="btn btn-ghost" type="button" onClick={() => setNotice(null)}>
-            {t.gotIt}
-          </button>
-        </div>
-      )}
-
-      {tab === "pending" && (
-        <>
-          {pendingClusters.length > 0 && (
-            <div className="bulk-bar">
-              <span>{t.bulkHint}</span>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busyId === "ALL"}
-                onClick={handleApproveAll}
-              >
-                {busyId === "ALL" ? t.submitting : t.approveAll}
-              </button>
-            </div>
-          )}
-
-          {pendingClusters.length === 0 ? (
-            <div className="empty-card">
-              <h2>{t.emptyPendingTitle}</h2>
-              <p>{t.emptyPendingDesc}</p>
-            </div>
-          ) : (
-            <div className="cluster-list">
-              {pendingClusters.map((cluster) => {
-                const draft = drafts[cluster.id] || { album_name: cluster.album_name, decisions: {} };
-                let keepCount = 0;
-                let trashCount = 0;
-                for (const p of cluster.photos) {
-                  const act = draft.decisions[p.id] || p.recommended_action;
-                  if (act === "keep") keepCount += 1;
-                  else trashCount += 1;
-                }
-
-                return (
-                  <article className="cluster-card" key={cluster.id}>
-                    <div className="cluster-header">
-                      <div>
-                        <h2 className="cluster-title">{cluster.title}</h2>
-                        <div className="cluster-meta">
-                          {t.fmtClusterMeta(cluster.photos.length, keepCount, trashCount)}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="album-row">
-                      <label htmlFor={`album-${cluster.id}`}>{t.googleAlbum}</label>
-                      <input
-                        id={`album-${cluster.id}`}
-                        className="album-input"
-                        value={draft.album_name || ""}
-                        onChange={(e) => updateAlbumName(cluster.id, e.target.value)}
-                      />
-                    </div>
-
-                    <div className="photo-grid">
-                      {cluster.photos.map((photo) => {
-                        const action = draft.decisions[photo.id] || photo.recommended_action;
-                        const isKeep = action === "keep";
-                        const aiDiffers = action !== photo.recommended_action;
-                        return (
-                          <div
-                            key={photo.id}
-                            role="button"
-                            tabIndex={0}
-                            className={`photo-tile ${isKeep ? "keep" : "trash"}`}
-                            onClick={() => togglePhoto(cluster.id, photo.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                togglePhoto(cluster.id, photo.id);
-                              }
-                            }}
-                          >
-                            <div className="photo-media-wrap">
-                              <img
-                                src={previewUrl(photo.preview_key)}
-                                alt={photo.filename}
-                                loading="lazy"
-                              />
-                              <span className="score-pill">{t.score} {Math.round(photo.ai_score)}</span>
-                              <button
-                                type="button"
-                                className="zoom-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setLightboxPhoto(photo);
-                                }}
-                              >
-                                {t.zoom}
-                              </button>
-                            </div>
-                            <div className="photo-body">
-                              <div className="badge-row">
-                                <span className={`badge ${isKeep ? "keep" : "trash"}`}>
-                                  {isKeep ? t.keep : t.trash}
-                                </span>
-                                <span className="ai-tag">
-                                  {aiDiffers
-                                    ? `${t.aiOriginalPrefix}${photo.recommended_action === "keep" ? t.keep : t.trash}`
-                                    : photo.recommended_action === "keep"
-                                      ? t.aiRecKeep
-                                      : t.aiRecTrash}
-                                </span>
-                              </div>
-                              <div className="photo-reason">
-                                {photo.ai_reason || t.pendingReason}
-                              </div>
-                              <div className="photo-file">
-                                {photo.filename} · {formatBytes(photo.size_bytes)}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="cluster-footer">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busyId === cluster.id}
-                        onClick={() => handleConfirmCluster(cluster)}
-                      >
-                        {busyId === cluster.id
-                          ? t.submitting
-                          : t.fmtConfirmGroup(keepCount, trashCount)}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-
-      {tab === "history" && (
-        <div className="cluster-list">
-          {historyClusters.length === 0 ? (
-            <div className="empty-card">
-              <h2>{t.emptyHistoryTitle}</h2>
-              <p>{t.emptyHistoryDesc}</p>
-            </div>
-          ) : (
-            historyClusters.map((c) => {
-              const sb = statusBadge(c.status, t);
-              return (
-                <article className="history-item" key={c.id}>
-                  <div className="history-top">
-                    <div>
-                      <strong>{c.title}</strong>
-                      <div className="cluster-meta">{t.albumLabel}: {c.album_name}</div>
-                    </div>
-                    <span className={`badge ${sb.cls}`}>{sb.text}</span>
-                  </div>
-                  <div className="history-photos">
-                    {c.photos.map((p) => (
-                      <div className="history-photo-row" key={p.id}>
-                        <span>{p.filename}</span>
-                        <span>
-                          {p.effective_action === "keep" ? t.keep : t.trash} · OneDrive:{p.onedrive_status} · GP:{p.gphotos_status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </article>
-              );
-            })
-          )}
-
-          {logs.length > 0 && (
-            <section className="log-list">
-              <h3>{t.recentLogs}</h3>
-              {logs.map((l) => (
-                <div className="log-row" key={l.id}>
-                  [{l.outcome}] {l.cluster_title || l.cluster_id} · {l.action}: {l.detail}
-                </div>
-              ))}
-            </section>
-          )}
-        </div>
-      )}
-
-      {lightboxPhoto && (
-        <div className="lightbox" role="dialog" onClick={() => setLightboxPhoto(null)}>
-          <img src={previewUrl(lightboxPhoto.preview_key)} alt={lightboxPhoto.filename} />
-          <div className="lightbox-caption">
-            {lightboxPhoto.filename} — {lightboxPhoto.ai_reason} ({t.lightboxHint})
-          </div>
-        </div>
-      )}
+    <div className={reviewing ? "app app-review" : "app"}>
+      {header}
+      {messages}
+      {body}
     </div>
+  );
+}
+
+function Strip() {
+  return (
+    <svg className="strip-art" viewBox="0 0 190 70" aria-hidden="true">
+      <path d="M1 10h56v42H1zM67 10h56v42H67zM133 10h56v42h-56z" />
+      <path className="wax" d="M78 32c-2-20 34-26 36-4 1 20-38 24-34 0" />
+    </svg>
   );
 }
