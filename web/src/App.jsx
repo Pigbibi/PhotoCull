@@ -38,9 +38,23 @@ const DICT = {
     emptyHistoryTitle: "暂无已确认记录",
     emptyHistoryDesc: "确认待审组后，进度与结果会显示在这里。",
     albumLabel: "相册",
+    googleAlbum: "Google 相册",
     keep: "保留",
     trash: "淘汰",
     zoom: "放大",
+    score: "评分",
+    aiRecKeep: "AI 推荐保留",
+    aiRecTrash: "AI 建议淘汰",
+    aiOriginalPrefix: "AI 原判：",
+    pendingReason: "待确认",
+    recentLogs: "最近执行日志",
+    lightboxHint: "轻点空白处关闭",
+    loadErr: "加载数据失败",
+    confirmErr: "确认失败",
+    approveAllErr: "批量确认失败",
+    fmtClusterMeta: (total, keep, trash) => `共 ${total} 张 · 保留 ${keep} · 淘汰 ${trash}`,
+    fmtConfirmGroup: (keep, trash) => `确认本组（保留 ${keep} · 淘汰 ${trash}）`,
+    fmtApproveAllNotice: (count) => `已按 AI 推荐批量确认 ${count} 组连拍。`,
     themeAuto: "自动",
     themeLight: "浅色",
     themeDark: "深色",
@@ -74,9 +88,23 @@ const DICT = {
     emptyHistoryTitle: "No confirmed sets yet",
     emptyHistoryDesc: "Confirmed sets and sync status will appear here.",
     albumLabel: "Album",
+    googleAlbum: "Google Album",
     keep: "Keep",
     trash: "Reject",
     zoom: "Zoom",
+    score: "Score",
+    aiRecKeep: "AI Pick",
+    aiRecTrash: "AI Reject",
+    aiOriginalPrefix: "AI: ",
+    pendingReason: "Pending review",
+    recentLogs: "Recent Activity Logs",
+    lightboxHint: "Click anywhere to close",
+    loadErr: "Failed to load data",
+    confirmErr: "Confirmation failed",
+    approveAllErr: "Bulk confirmation failed",
+    fmtClusterMeta: (total, keep, trash) => `${total} shots · Keep ${keep} · Reject ${trash}`,
+    fmtConfirmGroup: (keep, trash) => `Confirm Set (Keep ${keep} · Reject ${trash})`,
+    fmtApproveAllNotice: (count) => `Confirmed ${count} burst sets with AI picks.`,
     themeAuto: "Auto",
     themeLight: "Light",
     themeDark: "Dark",
@@ -206,9 +234,9 @@ export default function App() {
       });
     } catch (err) {
       setAuth((prev) => ({ ...prev, loading: false }));
-      setError(err.message || "加载数据失败");
+      setError(err.message || t.loadErr);
     }
-  }, []);
+  }, [t.loadErr]);
 
   useEffect(() => {
     loadData();
@@ -256,7 +284,7 @@ export default function App() {
       setNotice(lang === "en" ? `Confirmed "${cluster.title}".` : `已确认「${cluster.title}」。`);
       await loadData();
     } catch (err) {
-      setError(err.message || "确认失败");
+      setError(err.message || t.confirmErr);
     } finally {
       setBusyId(null);
     }
@@ -268,10 +296,10 @@ export default function App() {
     setNotice(null);
     try {
       const res = await approveAllRecommended();
-      setNotice(`已按 AI 推荐批量确认 ${res.approved_count || 0} 组连拍。`);
+      setNotice(t.fmtApproveAllNotice(res.approved_count || 0));
       await loadData();
     } catch (err) {
-      setError(err.message || "批量确认失败");
+      setError(err.message || t.approveAllErr);
     } finally {
       setBusyId(null);
     }
@@ -434,13 +462,13 @@ export default function App() {
                       <div>
                         <h2 className="cluster-title">{cluster.title}</h2>
                         <div className="cluster-meta">
-                          共 {cluster.photos.length} 张 · 保留 {keepCount} · 淘汰 {trashCount}
+                          {t.fmtClusterMeta(cluster.photos.length, keepCount, trashCount)}
                         </div>
                       </div>
                     </div>
 
                     <div className="album-row">
-                      <label htmlFor={`album-${cluster.id}`}>Google 相册</label>
+                      <label htmlFor={`album-${cluster.id}`}>{t.googleAlbum}</label>
                       <input
                         id={`album-${cluster.id}`}
                         className="album-input"
@@ -474,7 +502,7 @@ export default function App() {
                                 alt={photo.filename}
                                 loading="lazy"
                               />
-                              <span className="score-pill">评分 {Math.round(photo.ai_score)}</span>
+                              <span className="score-pill">{t.score} {Math.round(photo.ai_score)}</span>
                               <button
                                 type="button"
                                 className="zoom-btn"
@@ -483,24 +511,24 @@ export default function App() {
                                   setLightboxPhoto(photo);
                                 }}
                               >
-                                放大
+                                {t.zoom}
                               </button>
                             </div>
                             <div className="photo-body">
                               <div className="badge-row">
                                 <span className={`badge ${isKeep ? "keep" : "trash"}`}>
-                                  {isKeep ? "保留" : "淘汰"}
+                                  {isKeep ? t.keep : t.trash}
                                 </span>
                                 <span className="ai-tag">
                                   {aiDiffers
-                                    ? `AI原判:${photo.recommended_action === "keep" ? "保留" : "淘汰"}`
+                                    ? `${t.aiOriginalPrefix}${photo.recommended_action === "keep" ? t.keep : t.trash}`
                                     : photo.recommended_action === "keep"
-                                      ? "AI 推荐保留"
-                                      : "AI 建议淘汰"}
+                                      ? t.aiRecKeep
+                                      : t.aiRecTrash}
                                 </span>
                               </div>
                               <div className="photo-reason">
-                                {photo.ai_reason || "待确认"}
+                                {photo.ai_reason || t.pendingReason}
                               </div>
                               <div className="photo-file">
                                 {photo.filename} · {formatBytes(photo.size_bytes)}
@@ -519,8 +547,8 @@ export default function App() {
                         onClick={() => handleConfirmCluster(cluster)}
                       >
                         {busyId === cluster.id
-                          ? "提交中..."
-                          : `确认本组（保留 ${keepCount} · 淘汰 ${trashCount}）`}
+                          ? t.submitting
+                          : t.fmtConfirmGroup(keepCount, trashCount)}
                       </button>
                     </div>
                   </article>
@@ -535,8 +563,8 @@ export default function App() {
         <div className="cluster-list">
           {historyClusters.length === 0 ? (
             <div className="empty-card">
-              <h2>暂无已确认记录</h2>
-              <p>确认待审组后，处理进度与同步状态会显示在这里。</p>
+              <h2>{t.emptyHistoryTitle}</h2>
+              <p>{t.emptyHistoryDesc}</p>
             </div>
           ) : (
             historyClusters.map((c) => {
@@ -546,7 +574,7 @@ export default function App() {
                   <div className="history-top">
                     <div>
                       <strong>{c.title}</strong>
-                      <div className="cluster-meta">相册：{c.album_name}</div>
+                      <div className="cluster-meta">{t.albumLabel}: {c.album_name}</div>
                     </div>
                     <span className={`badge ${sb.cls}`}>{sb.text}</span>
                   </div>
@@ -555,7 +583,7 @@ export default function App() {
                       <div className="history-photo-row" key={p.id}>
                         <span>{p.filename}</span>
                         <span>
-                          {p.effective_action === "keep" ? "保留" : "淘汰"} · OneDrive:{p.onedrive_status} · GP:{p.gphotos_status}
+                          {p.effective_action === "keep" ? t.keep : t.trash} · OneDrive:{p.onedrive_status} · GP:{p.gphotos_status}
                         </span>
                       </div>
                     ))}
@@ -567,7 +595,7 @@ export default function App() {
 
           {logs.length > 0 && (
             <section className="log-list">
-              <h3>最近执行日志</h3>
+              <h3>{t.recentLogs}</h3>
               {logs.map((l) => (
                 <div className="log-row" key={l.id}>
                   [{l.outcome}] {l.cluster_title || l.cluster_id} · {l.action}: {l.detail}
@@ -582,7 +610,7 @@ export default function App() {
         <div className="lightbox" role="dialog" onClick={() => setLightboxPhoto(null)}>
           <img src={previewUrl(lightboxPhoto.preview_key)} alt={lightboxPhoto.filename} />
           <div className="lightbox-caption">
-            {lightboxPhoto.filename} — {lightboxPhoto.ai_reason}（轻点空白处关闭）
+            {lightboxPhoto.filename} — {lightboxPhoto.ai_reason} ({t.lightboxHint})
           </div>
         </div>
       )}
