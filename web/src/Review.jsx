@@ -1,0 +1,146 @@
+import React, { useEffect, useRef, useState } from "react";
+import { previewUrl } from "./api.js";
+
+const RING = "M18 52C12 24 34 9 56 8c28-1 37 20 33 45-4 26-25 37-48 35C19 86 9 66 17 42";
+const CROSS = "M14 16L87 85M86 14L15 87";
+
+function Mark({ keep }) {
+  return (
+    <svg className={`mark ${keep ? "mark-keep" : "mark-drop"}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path d={keep ? RING : CROSS} vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function Crop({ photo, point, caption }) {
+  return (
+    <figure>
+      <div className="crop">
+        <img
+          src={previewUrl(photo.preview_key)}
+          alt=""
+          style={{ transformOrigin: `${point.x}% ${point.y}%`, objectPosition: `${point.x}% ${point.y}%` }}
+        />
+      </div>
+      <figcaption>{caption}</figcaption>
+    </figure>
+  );
+}
+
+/** One burst set per screen: large photo, marked contact strip, detail comparison. */
+export default function Review({ t, cluster, position, total, draft, busy, formatBytes, onDecide, onAlbum, onConfirm, onApproveAll, onMove }) {
+  const { photos } = cluster;
+  const actionOf = (p) => draft.decisions[p.id] || p.recommended_action;
+  const [index, setIndex] = useState(() => Math.max(0, photos.findIndex((p) => p.recommended_action === "keep")));
+  const [point, setPoint] = useState({ x: 50, y: 50 });
+  const strip = useRef(null);
+  const current = photos[Math.min(index, photos.length - 1)];
+  const best = photos.reduce((a, b) => (Number(b.ai_score) > Number(a.ai_score) ? b : a), photos[0]);
+  const other = current === best ? photos.find((p) => p !== best) : best;
+  const kept = photos.filter((p) => actionOf(p) === "keep").length;
+  const freed = photos.filter((p) => actionOf(p) !== "keep").reduce((sum, p) => sum + Number(p.size_bytes || 0), 0);
+  const keep = actionOf(current) === "keep";
+  const caption = (p) => t.fmtPhoto(photos.indexOf(p) + 1, p === best);
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, select, textarea, details")) return;
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (step) {
+        e.preventDefault();
+        setIndex((i) => (i + step + photos.length) % photos.length);
+      } else if (!busy && (e.key === "k" || e.key === "K")) onDecide(current.id, "keep");
+      else if (!busy && (e.key === "x" || e.key === "X")) onDecide(current.id, "trash");
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [photos.length, current.id, busy, onDecide]);
+
+  useEffect(() => {
+    strip.current?.children[index]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [index]);
+
+  function pickPoint(e) {
+    const img = e.currentTarget;
+    const box = img.getBoundingClientRect();
+    // The photo is letterboxed, so map the click to the picture itself.
+    const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    const clamp = (v) => Math.max(0, Math.min(100, v));
+    setPoint({
+      x: clamp(((e.clientX - box.left - (box.width - w) / 2) / w) * 100),
+      y: clamp(((e.clientY - box.top - (box.height - h) / 2) / h) * 100),
+    });
+  }
+
+  return (
+    <main className="review">
+      <section className="view" aria-label={cluster.title}>
+        <div className="big">
+          <img key={current.id} src={previewUrl(current.preview_key)} alt={current.filename} onClick={pickPoint} />
+        </div>
+        <div className="strip" ref={strip}>
+          {photos.map((p, i) => {
+            const isKeep = actionOf(p) === "keep";
+            return (
+              <button
+                type="button"
+                key={p.id}
+                className={isKeep ? "frame" : "frame frame-drop"}
+                aria-current={i === index}
+                aria-label={`${caption(p)} ${isKeep ? t.keep : t.trash}`}
+                onClick={() => setIndex(i)}
+              >
+                <img src={previewUrl(p.preview_key)} alt="" loading="lazy" />
+                <Mark keep={isKeep} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="side">
+        <div className="set-head">
+          <h1>{cluster.title}</h1>
+          <label className="album">
+            <span>{t.albumTarget}</span>
+            <input value={draft.album_name || ""} disabled={busy} onChange={(e) => onAlbum(e.target.value)} />
+          </label>
+        </div>
+
+        <div className="verdict">
+          <h2>{current.ai_reason || t.pendingReason}</h2>
+          <p>{t.fmtPhotoMeta(photos.indexOf(current) + 1, photos.length, Math.round(current.ai_score), current.recommended_action === "keep", formatBytes(current.size_bytes))}</p>
+          <p className="filename">{current.filename}</p>
+        </div>
+
+        <div className="decide">
+          <button type="button" className="keep" aria-pressed={keep} disabled={busy} onClick={() => onDecide(current.id, "keep")}>{t.keep}</button>
+          <button type="button" aria-pressed={!keep} disabled={busy} onClick={() => onDecide(current.id, "trash")}>{t.trash}</button>
+        </div>
+        <p className="hint keys">{t.keysHint}</p>
+
+        {other && (
+          <div className="compare">
+            <Crop photo={current} point={point} caption={caption(current)} />
+            <Crop photo={other} point={point} caption={caption(other)} />
+            <p className="hint">{t.zoomHint}</p>
+          </div>
+        )}
+
+        <div className="finish">
+          <p aria-live="polite">{t.fmtSummary(kept, photos.length - kept, formatBytes(freed))}</p>
+          <button type="button" className="confirm" disabled={busy} onClick={onConfirm}>
+            {busy ? t.submitting : t.confirmSet}
+          </button>
+          <div className="more">
+            {total > 1 && <button type="button" className="text-btn" onClick={() => onMove(-1)} disabled={busy || position === 0}>{t.prevSet}</button>}
+            {total > 1 && <button type="button" className="text-btn" onClick={() => onMove(1)} disabled={busy || position === total - 1}>{t.skipSet}</button>}
+            <button type="button" className="text-btn" disabled={busy} onClick={onApproveAll}>{t.approveAll}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
