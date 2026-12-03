@@ -34,3 +34,25 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r processor/requirements.txt
       - name: Run Python tests
         run: python -m unittest discover -s tests/python -p 'test_*.py' -v
+      - name: Dry-run D1 SQL migrations in memory
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          conn = sqlite3.connect(":memory:")
+          conn.execute("PRAGMA foreign_keys = ON;")
+          sql = Path("migrations/0001_init.sql").read_text(encoding="utf-8")
+          for _ in range(2):
+              conn.executescript(sql)
+          PY
+      - name: Validate workflow syntax with actionlint
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/actionlint"
+          mkdir -p "$tool_dir"
+          curl --fail --silent --show-error --location --max-time 60 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            -o "$tool_dir/actionlint.tar.gz"
+          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$tool_dir/actionlint.tar.gz" | sha256sum --check --status
+          tar -xzf "$tool_dir/actionlint.tar.gz" -C "$tool_dir" actionlint
+          "$tool_dir/actionlint" -color
