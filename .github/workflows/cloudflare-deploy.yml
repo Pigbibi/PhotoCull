@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   deploy:
-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/cloudflare-worker-deploy.yml@0b83c7c83e356c4e93680bdb91453f982691a669
+    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/cloudflare-worker-deploy.yml@892f008e0d64332721775f7b2b8d4047c1533d15
     permissions:
       contents: read
     with:
