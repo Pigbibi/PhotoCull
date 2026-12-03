@@ -89,6 +89,12 @@ export async function handleRequest(request, env) {
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (session.readonlyVerify && method !== "GET" && method !== "HEAD") {
+      return Response.json(
+        { error: "Read-only verification session cannot modify data" },
+        { status: 403 },
+      );
+    }
 
     if (url.pathname === "/api/overview" && method === "GET") {
       const overview = await getOverview(env.DB);

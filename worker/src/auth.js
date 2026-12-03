@@ -1,6 +1,8 @@
 const SESSION_COOKIE = "photocull_session";
+const READONLY_VERIFY_COOKIE = "__readonly_verify";
 const OAUTH_STATE_COOKIE = "photocull_oauth_state";
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+const READONLY_VERIFY_MAX_TTL_SECONDS = 600;
 
 function base64UrlEncode(bytes) {
   let binary = "";
@@ -117,37 +119,73 @@ function buildCookieHeader(name, value, { maxAge, isHttps }) {
   return parts.join("; ");
 }
 
+export async function getReadonlyVerifySession(request, env) {
+  const secret = String(env?.VERIFY_SESSION_SECRET || "").trim();
+  if (secret.length < 16) return null;
+
+  const cookies = parseCookies(request.headers.get("Cookie"));
+  const token = cookies[READONLY_VERIFY_COOKIE];
+  if (!token) return null;
+
+  const payload = await verifySignedPayload(token, secret);
+  if (!payload) return null;
+  if (payload.iss !== "cloud-deploy-kit" || payload.role !== "readonly_verify") {
+    return null;
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const iatSec = Number(payload.iat);
+  const expSec = Number(payload.exp);
+  if (
+    !Number.isFinite(iatSec) ||
+    !Number.isFinite(expSec) ||
+    expSec <= nowSec ||
+    iatSec > nowSec + 60 ||
+    expSec - iatSec > READONLY_VERIFY_MAX_TTL_SECONDS
+  ) {
+    return null;
+  }
+
+  const tokenAud = String(payload.aud || "").trim().replace(/\/+$/, "");
+  if (!tokenAud) return null;
+  const requestOrigin = new URL(request.url).origin.replace(/\/+$/, "");
+  const expectedOrigin = resolveOrigin(request, env).replace(/\/+$/, "");
+  if (tokenAud !== requestOrigin && tokenAud !== expectedOrigin) {
+    return null;
+  }
+
+  return { login: "readonly-verify", sid: null, readonlyVerify: true };
+}
+
 export async function getSession(request, env) {
   if (env?.DEV_BYPASS_USER && String(env.DEV_BYPASS_USER).trim()) {
     return { login: String(env.DEV_BYPASS_USER).trim(), devBypass: true };
   }
 
   const secret = env?.SESSION_SECRET;
-  if (!secret) return null;
-
   const cookies = parseCookies(request.headers.get("Cookie"));
   const token = cookies[SESSION_COOKIE];
-  if (!token) return null;
-
-  const payload = await verifySignedPayload(token, secret);
-  if (!payload || !payload.login || !payload.exp) return null;
-  if (Date.now() > Number(payload.exp)) return null;
-
-  const allowed = parseAllowedLogins(env);
-  if (allowed.length > 0 && !allowed.includes(String(payload.login).toLowerCase())) {
-    return null;
+  if (secret && token) {
+    const payload = await verifySignedPayload(token, secret);
+    if (payload && payload.login && payload.exp && Date.now() <= Number(payload.exp)) {
+      const allowed = parseAllowedLogins(env);
+      if (allowed.length === 0 || allowed.includes(String(payload.login).toLowerCase())) {
+        if (!payload.sid || !env?.DB) {
+          return { login: payload.login, sid: payload.sid || null };
+        }
+        const row = await env.DB.prepare(
+          "SELECT id FROM sessions WHERE id = ? AND expires_at > ?",
+        )
+          .bind(payload.sid, new Date().toISOString())
+          .first();
+        if (row) {
+          return { login: payload.login, sid: payload.sid };
+        }
+      }
+    }
   }
 
-  if (payload.sid && env?.DB) {
-    const row = await env.DB.prepare(
-      "SELECT id FROM sessions WHERE id = ? AND expires_at > ?",
-    )
-      .bind(payload.sid, new Date().toISOString())
-      .first();
-    if (!row) return null;
-  }
-
-  return { login: payload.login, sid: payload.sid || null };
+  return getReadonlyVerifySession(request, env);
 }
 
 export async function isProcessorAuthorized(request, env) {
@@ -178,7 +216,11 @@ export async function handleAuthRoute(request, env, url) {
     }
     return Response.json({
       authenticated: true,
-      user: { login: session.login, dev_bypass: Boolean(session.devBypass) },
+      user: {
+        login: session.login,
+        dev_bypass: Boolean(session.devBypass),
+        readonly_verify: Boolean(session.readonlyVerify),
+      },
       login_enabled: loginEnabled,
     });
   }

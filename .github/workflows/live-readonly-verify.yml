@@ -1,0 +1,32 @@
+name: Live Read-Only UI Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Live HTTPS origin of PhotoCull to verify (must match Worker APP_ORIGIN)
+        type: string
+        required: true
+      ttl_seconds:
+        description: Ephemeral read-only session lifetime in seconds (30-600)
+        type: number
+        required: false
+        default: 300
+
+permissions: {}
+
+jobs:
+  verify:
+    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@82c526d81ed9ccf54fd418bb3f6c8075163aa96f
+    permissions:
+      contents: read
+    with:
+      kit_ref: 82c526d81ed9ccf54fd418bb3f6c8075163aa96f
+      environment: web-production
+      base_url: ${{ inputs.base_url }}
+      pages_json: '[{"path":"/","selector":"#root"}]'
+      write_guard_path: /api/clusters/approve-all-recommended
+      ttl_seconds: ${{ inputs.ttl_seconds }}
+      upload_screenshots: false
+    secrets:
+      VERIFY_SESSION_SECRET: ${{ secrets.VERIFY_SESSION_SECRET }}
