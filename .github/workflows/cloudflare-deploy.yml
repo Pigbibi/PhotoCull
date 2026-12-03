@@ -68,6 +68,7 @@ jobs:
           umask 077
           printf '%s\n' "$CLOUDFLARE_WRANGLER_CONFIG" > wrangler.local.jsonc
           node --input-type=module - <<'JS'
+          import fs from "node:fs";
           import { unstable_readConfig } from "wrangler";
           const config = unstable_readConfig({ config: "wrangler.local.jsonc" });
           const raw = JSON.stringify(config);
@@ -91,6 +92,12 @@ jobs:
           if (!d1Bindings.includes("DB") || !r2Bindings.includes("PREVIEWS") || config.assets?.binding !== "ASSETS") {
             throw new Error("wrangler.local.jsonc is missing the required DB, PREVIEWS, or ASSETS binding");
           }
+          const workerUrl = new URL(config.vars?.APP_ORIGIN ?? "");
+          if (workerUrl.protocol !== "https:" || workerUrl.username || workerUrl.password) {
+            throw new Error("APP_ORIGIN must be an HTTPS origin without credentials");
+          }
+          console.log(`::add-mask::${workerUrl.origin}`);
+          fs.appendFileSync(process.env.GITHUB_ENV, `CLOUDFLARE_WORKER_URL=${workerUrl.origin}\n`);
           const summary = {
             worker_name_configured: Boolean(config.name),
             vars_keys: presentVars,
@@ -143,7 +150,6 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_WORKER_URL: ${{ vars.CLOUDFLARE_WORKER_URL || vars.PHOTOCULL_URL }}
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -euo pipefail
@@ -195,14 +201,7 @@ jobs:
 
           base_url="${CLOUDFLARE_WORKER_URL:-}"
           if [[ -z "$base_url" ]]; then
-            base_url="$(node --input-type=module -e '
-              import { unstable_readConfig } from "wrangler";
-              const c = unstable_readConfig({ config: "wrangler.local.jsonc" });
-              console.log(c.vars?.APP_ORIGIN ?? "");
-            ')"
-          fi
-          if [[ -z "$base_url" ]]; then
-            echo "Missing worker URL: set APP_ORIGIN in CLOUDFLARE_WRANGLER_CONFIG, vars.PHOTOCULL_URL, or vars.CLOUDFLARE_WORKER_URL" >&2
+            echo "Missing worker URL: set APP_ORIGIN in CLOUDFLARE_WRANGLER_CONFIG" >&2
             exit 1
           fi
           base_url="${base_url%/}"

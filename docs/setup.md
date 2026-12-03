@@ -35,8 +35,8 @@ npx wrangler deploy --config wrangler.local.jsonc
 - `CLOUDFLARE_WRANGLER_CONFIG`：填写完整的 `wrangler.local.jsonc`，必须保留 `DB`、
   `PREVIEWS`、`ASSETS` 绑定和全部普通 `vars`。
 
-Worker URL 复用仓库变量 `PHOTOCULL_URL`，也可用 `CLOUDFLARE_WORKER_URL` 或配置中的
-`APP_ORIGIN`。首次运行保持 `dry_run=true`，核对脱敏后的绑定名称；确认后再运行
+部署校验 URL 从配置中的 `APP_ORIGIN` 读取并在日志中遮蔽；仓库变量
+`PHOTOCULL_URL` 可继续供其他 workflow 使用。首次运行保持 `dry_run=true`，核对脱敏后的绑定名称；确认后再运行
 `dry_run=false`。OAuth、Session 和 Processor Token 继续保存在 Cloudflare Worker
 Secrets 中，不写入 Wrangler 配置。若部署后读回返回 403，只增加报错明确要求的最小
 只读权限。
