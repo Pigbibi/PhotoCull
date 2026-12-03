@@ -26,6 +26,21 @@ npx wrangler secret put PROCESSOR_TOKEN --config wrangler.local.jsonc
 npx wrangler deploy --config wrangler.local.jsonc
 ```
 
+也可以从 `main` 分支手动运行 GitHub Actions 的 `Cloudflare Workers Deploy`。在
+`web-production` Environment 中配置以下 Secrets：
+
+- `CLOUDFLARE_ACCOUNT_ID`：只填写目标 Cloudflare 账户的 Account ID。
+- `CLOUDFLARE_API_TOKEN`：使用站点独立 Token，Account Resources 只包含目标账户，
+  初始权限仅为 `Account / Workers Scripts / Edit`。
+- `CLOUDFLARE_WRANGLER_CONFIG`：填写完整的 `wrangler.local.jsonc`，必须保留 `DB`、
+  `PREVIEWS`、`ASSETS` 绑定和全部普通 `vars`。
+
+部署校验 URL 从配置中的 `APP_ORIGIN` 读取并在日志中遮蔽；仓库变量
+`PHOTOCULL_URL` 可继续供其他 workflow 使用。首次运行保持 `dry_run=true`，核对脱敏后的绑定名称；确认后再运行
+`dry_run=false`。OAuth、Session 和 Processor Token 继续保存在 Cloudflare Worker
+Secrets 中，不写入 Wrangler 配置。若部署后读回返回 403，只增加报错明确要求的最小
+只读权限。
+
 GitHub OAuth App 回调地址填写：`https://<你的Worker域名>/api/auth/callback`。
 
 ## 3. Microsoft Entra 应用（OneDrive）
