@@ -83,6 +83,17 @@ test("readonly_verify cookie grants GET access and blocks non-GET with 403", asy
     env,
   );
   assert.equal(writeRes.status, 403);
+
+  const logoutRes = await handleRequest(
+    new Request("https://photocull.example/api/auth/logout", {
+      method: "POST",
+      headers: { Cookie: cookie },
+    }),
+    env,
+  );
+  assert.equal(logoutRes.status, 200);
+  const setCookies = logoutRes.headers.getSetCookie();
+  assert.ok(setCookies.some((c) => c.startsWith("__readonly_verify=") && c.includes("Max-Age=0")));
 });
 
 test("readonly_verify rejects expired, wrong-audience, excessive-TTL, or disabled secret", async () => {

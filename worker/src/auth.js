@@ -339,13 +339,16 @@ export async function handleAuthRoute(request, env, url) {
     if (session?.sid && env?.DB) {
       await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(session.sid).run();
     }
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Set-Cookie": buildCookieHeader(SESSION_COOKIE, "", { maxAge: 0, isHttps }),
-      },
-    });
+    const headers = new Headers({ "Content-Type": "application/json" });
+    headers.append(
+      "Set-Cookie",
+      buildCookieHeader(SESSION_COOKIE, "", { maxAge: 0, isHttps }),
+    );
+    headers.append(
+      "Set-Cookie",
+      buildCookieHeader(READONLY_VERIFY_COOKIE, "", { maxAge: 0, isHttps }),
+    );
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   }
 
   return null;
