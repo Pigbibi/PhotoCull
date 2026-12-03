@@ -97,6 +97,7 @@ jobs:
             throw new Error("APP_ORIGIN must be an HTTPS origin without credentials");
           }
           console.log(`::add-mask::${workerUrl.origin}`);
+          console.log(`::add-mask::${workerUrl.hostname}`);
           fs.appendFileSync(process.env.GITHUB_ENV, `CLOUDFLARE_WORKER_URL=${workerUrl.origin}\n`);
           const summary = {
             worker_name_configured: Boolean(config.name),
