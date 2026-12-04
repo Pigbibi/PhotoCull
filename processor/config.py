@@ -75,7 +75,7 @@ class Config:
             raise ValueError(f"Unsupported ONEDRIVE_TRASH_MODE: {trash_mode}")
 
         ai_provider = (os.getenv("AI_PROVIDER") or "gemini").strip().lower()
-        default_model = "gemini-2.5-flash" if ai_provider == "gemini" else "gpt-4o-mini"
+        default_model = "gemini-3.5-flash-lite" if ai_provider == "gemini" else "gpt-5.4-mini"
 
         return cls(
             ms_client_id=os.getenv("MS_CLIENT_ID", "").strip(),
