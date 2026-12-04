@@ -89,6 +89,12 @@ export async function handleRequest(request, env) {
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (session.readonlyVerify && method !== "GET" && method !== "HEAD") {
+      return Response.json(
+        { error: "Read-only verification session cannot modify data" },
+        { status: 403 },
+      );
+    }
 
     if (url.pathname === "/api/overview" && method === "GET") {
       const overview = await getOverview(env.DB);
@@ -158,8 +164,27 @@ export async function handleRequest(request, env) {
   return new Response("Not Found", { status: 404 });
 }
 
+function withSecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+  if (!headers.has("X-Content-Type-Options")) {
+    headers.set("X-Content-Type-Options", "nosniff");
+  }
+  if (!headers.has("Referrer-Policy")) {
+    headers.set("Referrer-Policy", "no-referrer");
+  }
+  if (!headers.has("X-Frame-Options")) {
+    headers.set("X-Frame-Options", "DENY");
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request, env) {
-    return handleRequest(request, env);
+    const response = await handleRequest(request, env);
+    return withSecurityHeaders(response);
   },
 };
