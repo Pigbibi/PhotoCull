@@ -41,6 +41,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Use manual redirect URL paste for auth-gphotos (recommended over SSH)",
     )
+    parser.add_argument(
+        "--since-days",
+        type=int,
+        default=None,
+        help="Only scan OneDrive photos within the last N days (0 = unlimited; overrides SCAN_SINCE_DAYS)",
+    )
+    parser.add_argument(
+        "--max-items",
+        type=int,
+        default=None,
+        help="Maximum photos to download per scan run (0 = unlimited; overrides SCAN_MAX_ITEMS)",
+    )
+    parser.add_argument(
+        "--max-clusters",
+        type=int,
+        default=None,
+        help="Maximum clusters to submit per scan run (0 = unlimited; overrides SCAN_MAX_CLUSTERS)",
+    )
     args = parser.parse_args(argv)
 
     cfg = Config.from_env(args.env_file)
@@ -90,7 +108,15 @@ def main(argv: list[str] | None = None) -> int:
         worker = WorkerClient(cfg.worker_base_url, cfg.processor_token)
 
         if args.command == "scan":
-            summary = scan_and_submit(cfg, state_db, onedrive, worker)
+            summary = scan_and_submit(
+                cfg,
+                state_db,
+                onedrive,
+                worker,
+                since_days=args.since_days,
+                max_items=args.max_items,
+                max_clusters=args.max_clusters,
+            )
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             return 0
 
