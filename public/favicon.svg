@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="PhotoCull">
   <rect width="64" height="64" rx="12" fill="#1B1B1B"/>
-  <path d="M14 18H44M10 27H30" stroke="#8A8A8A" stroke-width="5" stroke-linecap="round"/>
-  <rect x="18" y="25" width="36" height="28" rx="2" fill="#F5B301"/>
+  <g fill="none" stroke="#8A8A8A" stroke-width="2.5" stroke-linejoin="round">
+    <rect x="9" y="12" width="34" height="26" rx="2"/>
+    <rect x="13" y="16" width="34" height="26" rx="2"/>
+  </g>
+  <rect x="17" y="21" width="36" height="28" rx="2" fill="#F5B301"/>
+  <path d="M25 35l6 6 12-13" fill="none" stroke="#1B1B1B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
