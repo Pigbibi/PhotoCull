@@ -11,6 +11,8 @@ import Review from "./Review.jsx";
 
 const THEME_KEY = "photocull-theme";
 const LANG_KEY = "photocull-lang";
+const THEMES = ["system", "light", "dark"];
+const LANGS = [["zh-CN", "中文"], ["en", "English"]];
 
 const DICT = {
   "zh-CN": {
@@ -63,11 +65,15 @@ const DICT = {
     approveAllAsk: "将按 AI 推荐确认所有待审组，包括还没显示在页面上的组。你在页面上的改动不会生效。继续吗？",
     fmtProgress: (n, total) => `第 ${n} 组，共 ${total} 组`,
     fmtPhoto: (n, best) => (best ? `第 ${n} 张（AI 最高分）` : `第 ${n} 张`),
-    fmtPhotoMeta: (n, total, score, keep, size) => `第 ${n} 张，共 ${total} 张，AI 评分 ${score}，${keep ? "推荐保留" : "建议淘汰"}，${size}`,
+    fmtPhotoMeta: (n, total, score, keep, size) => `第 ${n} 张，共 ${total} 张，${score == null ? "未评分" : `AI 评分 ${score}`}，${keep ? "推荐保留" : "建议淘汰"}，${size}`,
     fmtSummary: (keep, trash, size) => `保留 ${keep} 张，淘汰 ${trash} 张，预计释放 ${size}`,
-    themeAuto: "自动",
+    themeAuto: "跟随系统",
     themeLight: "浅色",
     themeDark: "深色",
+    langShort: "中文",
+    appearance: "主题与语言",
+    themeHeading: "主题",
+    langHeading: "语言",
     stApproved: "待执行",
     stExecuting: "执行中",
     stCompleted: "已完成",
@@ -124,11 +130,15 @@ const DICT = {
     approveAllAsk: "This confirms every pending set with the AI picks, including sets not shown here yet, and ignores your changes on this page. Continue?",
     fmtProgress: (n, total) => `Set ${n} of ${total}`,
     fmtPhoto: (n, best) => (best ? `Photo ${n} (top AI score)` : `Photo ${n}`),
-    fmtPhotoMeta: (n, total, score, keep, size) => `Photo ${n} of ${total}, AI score ${score}, ${keep ? "keep suggested" : "reject suggested"}, ${size}`,
+    fmtPhotoMeta: (n, total, score, keep, size) => `Photo ${n} of ${total}, ${score == null ? "not scored" : `AI score ${score}`}, ${keep ? "keep suggested" : "reject suggested"}, ${size}`,
     fmtSummary: (keep, trash, size) => `Keep ${keep}, reject ${trash}, frees about ${size}`,
-    themeAuto: "Auto",
+    themeAuto: "System",
     themeLight: "Light",
     themeDark: "Dark",
+    langShort: "EN",
+    appearance: "Theme and language",
+    themeHeading: "Theme",
+    langHeading: "Language",
     stApproved: "Queued",
     stExecuting: "Running",
     stCompleted: "Completed",
@@ -193,14 +203,12 @@ export default function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  function cycleTheme() {
-    const next = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+  function chooseTheme(next) {
     setTheme(next);
     try { localStorage.setItem(THEME_KEY, next); } catch {}
   }
 
-  function toggleLang() {
-    const next = lang === "zh-CN" ? "en" : "zh-CN";
+  function chooseLang(next) {
     setLang(next);
     try { localStorage.setItem(LANG_KEY, next); } catch {}
   }
@@ -337,24 +345,55 @@ export default function App() {
     <header className="topbar">
       <img src="/favicon.svg" alt="" width="32" height="32" />
       <strong className="brand">PhotoCull</strong>
-      {reviewing && <span className="progress">{t.fmtProgress(pendingClusters.indexOf(cluster) + 1, pendingClusters.length)}</span>}
+      {reviewing && (
+        <span className="progress">
+          {t.fmtProgress(pendingClusters.indexOf(cluster) + 1, pendingClusters.length)}
+        </span>
+      )}
       {auth.authenticated && tab === "history" && (
         <button className="text-btn" type="button" onClick={() => setTab("pending")}>{t.back}</button>
       )}
-      <details className="settings">
-        <summary>{t.settings}</summary>
-        <div className="menu">
-          <button type="button" onClick={toggleLang}>{lang === "en" ? "中文" : "English"}</button>
-          <button type="button" onClick={cycleTheme}>{t.themePrefix}{themeLabel}</button>
-          {auth.authenticated && (
-            <>
+      <div className={`topbar-actions${reviewing ? "" : " push"}`}>
+        <details className="settings">
+          <summary className="pill" aria-label={`${t.appearance}: ${t.langShort} · ${themeLabel}`}>
+            <span aria-hidden="true">🌐</span>
+            <span>{t.langShort}</span>
+            <span aria-hidden="true">·</span>
+            <span>{themeLabel}</span>
+          </summary>
+          <div className="menu">
+            <p className="hint menu-label">{t.themeHeading}</p>
+            {THEMES.map((value) => {
+              const label = value === "light" ? t.themeLight : value === "dark" ? t.themeDark : t.themeAuto;
+              const active = theme === value;
+              return (
+                <button key={value} type="button" aria-pressed={active} onClick={(e) => { chooseTheme(value); e.currentTarget.closest("details").open = false; }}>
+                  {active ? "✓ " : ""}{label}
+                </button>
+              );
+            })}
+            <p className="hint menu-label">{t.langHeading}</p>
+            {LANGS.map(([value, label]) => {
+              const active = lang === value;
+              return (
+                <button key={value} type="button" aria-pressed={active} onClick={(e) => { chooseLang(value); e.currentTarget.closest("details").open = false; }}>
+                  {active ? "✓ " : ""}{label}
+                </button>
+              );
+            })}
+          </div>
+        </details>
+        {auth.authenticated && (
+          <details className="settings">
+            <summary className="text-btn">{t.settings}</summary>
+            <div className="menu">
               <button type="button" onClick={(e) => { setTab("history"); e.currentTarget.closest("details").open = false; }}>{t.tabHistory} ({historyClusters.length})</button>
               <button type="button" onClick={loadData}>{t.refresh}</button>
               <button type="button" onClick={handleLogout}>{t.logout}{auth.user?.login ? ` @${auth.user.login}` : ""}</button>
-            </>
-          )}
-        </div>
-      </details>
+            </div>
+          </details>
+        )}
+      </div>
     </header>
   );
 

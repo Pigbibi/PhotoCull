@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { previewUrl } from "./api.js";
-import { previewState } from "./review-state.js";
+import { bestPhoto, hasScore, previewState } from "./review-state.js";
 
 const RING = "M18 52C12 24 34 9 56 8c28-1 37 20 33 45-4 26-25 37-48 35C19 86 9 66 17 42";
 const CROSS = "M14 16L87 85M86 14L15 87";
@@ -42,12 +42,14 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
   const { blocked, ready } = previewState(photos, loaded, failed);
   const markFailed = (id) => setFailed((prev) => ({ ...prev, [id]: true }));
   const current = photos[Math.min(index, photos.length - 1)];
-  const best = photos.reduce((a, b) => (Number(b.ai_score) > Number(a.ai_score) ? b : a), photos[0]);
+  const best = bestPhoto(photos);
+  const topScored = best && hasScore(best) ? best : null;
   const other = current === best ? photos.find((p) => p !== best) : best;
   const kept = photos.filter((p) => actionOf(p) === "keep").length;
   const freed = photos.filter((p) => actionOf(p) !== "keep").reduce((sum, p) => sum + Number(p.size_bytes || 0), 0);
   const keep = actionOf(current) === "keep";
-  const caption = (p) => t.fmtPhoto(photos.indexOf(p) + 1, p === best);
+  const score = hasScore(current) ? Math.round(Number(current.ai_score)) : null;
+  const caption = (p) => t.fmtPhoto(photos.indexOf(p) + 1, p === topScored);
 
   useEffect(() => {
     function onKey(e) {
@@ -122,7 +124,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
 
         <div className="verdict">
           <h2>{current.ai_reason || t.pendingReason}</h2>
-          <p>{t.fmtPhotoMeta(photos.indexOf(current) + 1, photos.length, Math.round(current.ai_score), current.recommended_action === "keep", formatBytes(current.size_bytes))}</p>
+          <p>{t.fmtPhotoMeta(photos.indexOf(current) + 1, photos.length, score, current.recommended_action === "keep", formatBytes(current.size_bytes))}</p>
           <p className="filename">{current.filename}</p>
         </div>
 
