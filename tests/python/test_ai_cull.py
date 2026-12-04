@@ -109,9 +109,20 @@ class AiCullTests(unittest.TestCase):
 
     def test_config_default_models(self) -> None:
         with patch.dict(os.environ, {"AI_PROVIDER": "gemini", "AI_MODEL": ""}, clear=True):
-            self.assertEqual(Config.from_env().ai_model, "gemini-3.5-flash-lite")
-        with patch.dict(os.environ, {"AI_PROVIDER": "openai", "AI_MODEL": ""}, clear=True):
-            self.assertEqual(Config.from_env().ai_model, "gpt-5.4-mini")
+            self.assertEqual(Config.from_env().ai_model, "gemini-flash-lite-latest")
+        with patch.dict(
+            os.environ,
+            {"AI_PROVIDER": "openai", "AI_API_KEY": "sk-test", "AI_MODEL": ""},
+            clear=True,
+        ):
+            with self.assertRaises(ValueError):
+                Config.from_env()
+        with patch.dict(
+            os.environ,
+            {"AI_PROVIDER": "openai", "AI_API_KEY": "sk-test", "AI_MODEL": "custom-model"},
+            clear=True,
+        ):
+            self.assertEqual(Config.from_env().ai_model, "custom-model")
 
 
 if __name__ == "__main__":

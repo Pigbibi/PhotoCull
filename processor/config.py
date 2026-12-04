@@ -75,7 +75,11 @@ class Config:
             raise ValueError(f"Unsupported ONEDRIVE_TRASH_MODE: {trash_mode}")
 
         ai_provider = (os.getenv("AI_PROVIDER") or "gemini").strip().lower()
-        default_model = "gemini-3.5-flash-lite" if ai_provider == "gemini" else "gpt-5.4-mini"
+        ai_api_key = os.getenv("AI_API_KEY", "").strip()
+        default_model = "gemini-flash-lite-latest" if ai_provider == "gemini" else ""
+        ai_model = (os.getenv("AI_MODEL") or default_model).strip()
+        if ai_provider != "gemini" and ai_api_key and not ai_model:
+            raise ValueError("AI_MODEL is required when AI_PROVIDER is not gemini and AI_API_KEY is set")
 
         return cls(
             ms_client_id=os.getenv("MS_CLIENT_ID", "").strip(),
@@ -90,8 +94,8 @@ class Config:
             google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
             google_refresh_token=os.getenv("GOOGLE_REFRESH_TOKEN", "").strip(),
             ai_provider=ai_provider,
-            ai_api_key=os.getenv("AI_API_KEY", "").strip(),
-            ai_model=(os.getenv("AI_MODEL") or default_model).strip(),
+            ai_api_key=ai_api_key,
+            ai_model=ai_model,
             ai_base_url=os.getenv("AI_BASE_URL", "").strip().rstrip("/"),
             worker_base_url=os.getenv("WORKER_BASE_URL", "").strip().rstrip("/"),
             processor_token=os.getenv("PROCESSOR_TOKEN", "").strip(),
