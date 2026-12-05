@@ -20,54 +20,59 @@ const DICT = {
     subtitle: "旅拍连拍精选",
     loading: "正在加载…",
     loginTitle: "PhotoCull",
-    loginDesc: "快速对比连拍照片，一键保留清晰成片并清理重复废片。",
+    loginDesc: "逐组对比连拍照片，保留清晰的照片并淘汰重复的。",
     loginBtn: "使用 GitHub 登录",
-    loginDisabled: "暂未开放登录。",
+    loginDisabled: "登录暂未开放。",
     refresh: "刷新",
-    logout: "退出",
+    logout: "退出登录",
     tabHistory: "历史记录",
     close: "关闭",
-    gotIt: "知道了",
-    submitting: "提交中…",
-    approveAll: "全部组按 AI 推荐确认",
-    doneTitle: "这批都挑完了",
+    gotIt: "关闭提示",
+    submitting: "正在提交…",
+    approveAll: "按 AI 建议确认全部待确认组",
+    doneTitle: "本批照片已确认完毕",
     emptyPendingDesc: "新照片同步后会出现在这里。",
     emptyHistoryTitle: "暂无已确认记录",
-    emptyHistoryDesc: "确认待审组后，进度与结果会显示在这里。",
+    emptyHistoryDesc: "确认后的照片与同步状态会显示在这里。",
     albumLabel: "相册",
     keep: "保留",
     trash: "淘汰",
     pendingReason: "待确认",
-    recentLogs: "最近执行日志",
-    loadErr: "加载数据失败",
-    loadErrTitle: "暂时加载不了",
-    loadErrDesc: "照片和已做的选择都没有改变。请检查网络后重试。",
+    recentLogs: "最近同步记录",
+    loadErr: "数据加载失败",
+    loadErrTitle: "无法加载数据",
+    loadErrDesc: "请检查网络连接。",
     retry: "重试",
-    notFoundTitle: "没有这个页面",
-    notFoundDesc: "链接可能写错了，或页面已经移动。",
-    goHome: "返回审片",
-    imageErr: "预览图加载失败，先不要判断这一张",
+    notFoundTitle: "页面不存在",
+    notFoundDesc: "链接有误，或页面已移动。",
+    goHome: "返回选片",
+    imageErr: "预览图加载失败，请勿判断这张照片。",
     imagesLoading: "正在加载预览图",
-    imageBlocked: "有预览图没加载出来，暂时不能确认本组。",
+    imageBlocked: "部分预览图无法加载，本组暂不能确认。",
     reloadImages: "重新加载预览图",
-    confirmErr: "确认失败",
-    approveAllErr: "批量确认失败",
-    fmtApproveAllNotice: (count) => `已按 AI 推荐批量确认 ${count} 组连拍。`,
+    confirmErr: "确认失败，请重试。",
+    approveAllErr: "批量确认失败，请重试。",
+    authExpired: "登录已过期，请重新登录。",
+    forbidden: "当前账号无权执行此操作。",
+    notFoundRecord: "记录不存在，可能已被删除。",
+    alreadyConfirmed: "本组已确认，不能再修改。",
+    serverUnavailable: "服务暂时不可用，请稍后重试。",
+    fmtApproveAllNotice: (count) => `已按 AI 建议确认 ${count} 个连拍组。`,
     settings: "设置",
     themePrefix: "主题：",
-    back: "返回审片",
-    albumTarget: "保留的照片存到 Google 相册",
-    keysHint: "← → 换片，K 保留，X 淘汰",
-    zoomHint: "点大图，选择要放大对比的位置",
+    back: "返回选片",
+    albumTarget: "保留的照片存入 Google 相册",
+    keysHint: "← → 切换照片，K 保留，X 淘汰",
+    zoomHint: "点击大图选择对比位置",
     confirmSet: "确认本组",
     prevSet: "上一组",
-    skipSet: "先看下一组",
-    checkNew: "检查新照片",
-    approveAllAsk: "将按 AI 推荐确认所有待审组，包括还没显示在页面上的组。你在页面上的改动不会生效。继续吗？",
+    skipSet: "跳过本组",
+    checkNew: "查看新照片",
+    approveAllAsk: "将按 AI 建议确认全部待确认组，包括尚未显示的组。页面上的改动不会生效。是否继续？",
     fmtProgress: (n, total) => `第 ${n} 组，共 ${total} 组`,
-    fmtPhoto: (n, best) => (best ? `第 ${n} 张（AI 最高分）` : `第 ${n} 张`),
-    fmtPhotoMeta: (n, total, score, keep, size) => `第 ${n} 张，共 ${total} 张，${score == null ? "未评分" : `AI 评分 ${score}`}，${keep ? "推荐保留" : "建议淘汰"}，${size}`,
-    fmtSummary: (keep, trash, size) => `保留 ${keep} 张，淘汰 ${trash} 张，预计释放 ${size}`,
+    fmtPhoto: (n, best) => (best ? `第 ${n} 张（评分最高）` : `第 ${n} 张`),
+    fmtPhotoMeta: (n, total, score, keep, size) => `第 ${n} 张，共 ${total} 张 · ${size} · ${score == null ? "未评分" : `AI 评分 ${score}`} · ${keep ? "建议保留" : "建议淘汰"}`,
+    fmtSummary: (keep, trash, size) => `保留 ${keep} 张 · 淘汰 ${trash} 张 · 预计释放 ${size}`,
     themeAuto: "跟随系统",
     themeLight: "浅色",
     themeDark: "深色",
@@ -75,64 +80,86 @@ const DICT = {
     appearance: "主题与语言",
     themeHeading: "主题",
     langHeading: "语言",
-    stApproved: "待执行",
-    stExecuting: "执行中",
-    stCompleted: "已完成",
-    stPartial: "部分失败",
+    stApproved: "待同步",
+    stExecuting: "同步中",
+    stCompleted: "已同步",
+    stPartial: "部分未同步",
     stPending: "待确认",
+    onedriveLabel: "OneDrive",
+    gphotosLabel: "Google 相册",
+    logUnknownSet: "未知的组",
+    logUnknownAction: "同步",
+    logApprove: "确认本组",
+    logApproveAll: "按 AI 建议确认本组",
+    logClusterComplete: "整组同步",
+    logOk: "完成",
+    logError: "失败",
+    sync_pending: "待处理",
+    sync_kept: "已保留",
+    sync_staged: "已移入暂存目录",
+    sync_trashed: "已移入回收站",
+    sync_uploaded: "已上传",
+    sync_skipped: "未上传",
+    sync_failed: "失败",
+    sync_unknown: "状态未知",
   },
   en: {
     subtitle: "Burst Culling Lightbox",
     loading: "Loading…",
     loginTitle: "PhotoCull",
-    loginDesc: "Compare burst shots side by side, keep the sharpest frame, and clear duplicates.",
+    loginDesc: "Compare each burst, keep the sharp frames, and reject the repeats.",
     loginBtn: "Sign in with GitHub",
-    loginDisabled: "Sign-in is currently unavailable.",
+    loginDisabled: "Sign-in is not available yet.",
     refresh: "Refresh",
     logout: "Sign out",
     tabHistory: "History",
     close: "Close",
     gotIt: "Dismiss",
     submitting: "Submitting…",
-    approveAll: "Confirm all sets with AI picks",
-    doneTitle: "All sets are done",
+    approveAll: "Confirm all pending sets with AI suggestions",
+    doneTitle: "All pending sets are confirmed",
     emptyPendingDesc: "New photos appear here after they sync.",
     emptyHistoryTitle: "No confirmed sets yet",
-    emptyHistoryDesc: "Confirmed sets and sync status will appear here.",
+    emptyHistoryDesc: "Confirmed sets and their sync status appear here.",
     albumLabel: "Album",
     keep: "Keep",
     trash: "Reject",
     pendingReason: "Pending review",
-    recentLogs: "Recent Activity Logs",
-    loadErr: "Failed to load data",
+    recentLogs: "Recent sync activity",
+    loadErr: "Could not load data",
     loadErrTitle: "Could not load your photos",
-    loadErrDesc: "Your photos and choices are unchanged. Check the connection and try again.",
-    retry: "Try again",
+    loadErrDesc: "Check the network connection.",
+    retry: "Retry",
     notFoundTitle: "Page not found",
-    notFoundDesc: "The link may be wrong, or the page has moved.",
+    notFoundDesc: "The link is wrong, or the page has moved.",
     goHome: "Back to review",
-    imageErr: "Preview failed to load. Do not judge this photo yet.",
+    imageErr: "The preview failed to load. Do not judge this photo yet.",
     imagesLoading: "Loading previews",
-    imageBlocked: "Some previews failed to load, so this set cannot be confirmed yet.",
+    imageBlocked: "Some previews could not load, so this set cannot be confirmed yet.",
     reloadImages: "Reload previews",
-    confirmErr: "Confirmation failed",
-    approveAllErr: "Bulk confirmation failed",
-    fmtApproveAllNotice: (count) => `Confirmed ${count} burst sets with AI picks.`,
+    confirmErr: "Confirmation failed. Try again.",
+    approveAllErr: "Bulk confirmation failed. Try again.",
+    authExpired: "Your session expired. Sign in again.",
+    forbidden: "This account cannot perform this action.",
+    notFoundRecord: "This record no longer exists.",
+    alreadyConfirmed: "This set is already confirmed and cannot be changed.",
+    serverUnavailable: "The service is unavailable. Try again later.",
+    fmtApproveAllNotice: (count) => `Confirmed ${count} sets with AI suggestions.`,
     settings: "Settings",
     themePrefix: "Theme: ",
     back: "Back to review",
-    albumTarget: "Save kept photos to Google album",
-    keysHint: "← → to move, K to keep, X to reject",
-    zoomHint: "Click the photo to choose the area to compare",
+    albumTarget: "Save kept photos to Google Photos",
+    keysHint: "← → to switch photos, K to keep, X to reject",
+    zoomHint: "Click the photo to choose the comparison area",
     confirmSet: "Confirm this set",
     prevSet: "Previous set",
-    skipSet: "See next set first",
+    skipSet: "Skip this set",
     checkNew: "Check for new photos",
-    approveAllAsk: "This confirms every pending set with the AI picks, including sets not shown here yet, and ignores your changes on this page. Continue?",
+    approveAllAsk: "This confirms every pending set with the AI suggestions, including sets not shown yet. Your changes on this page will not apply. Continue?",
     fmtProgress: (n, total) => `Set ${n} of ${total}`,
-    fmtPhoto: (n, best) => (best ? `Photo ${n} (top AI score)` : `Photo ${n}`),
-    fmtPhotoMeta: (n, total, score, keep, size) => `Photo ${n} of ${total}, ${score == null ? "not scored" : `AI score ${score}`}, ${keep ? "keep suggested" : "reject suggested"}, ${size}`,
-    fmtSummary: (keep, trash, size) => `Keep ${keep}, reject ${trash}, frees about ${size}`,
+    fmtPhoto: (n, best) => (best ? `Photo ${n} (highest score)` : `Photo ${n}`),
+    fmtPhotoMeta: (n, total, score, keep, size) => `Photo ${n} of ${total} · ${size} · ${score == null ? "not scored" : `AI score ${score}`} · ${keep ? "AI suggests keep" : "AI suggests reject"}`,
+    fmtSummary: (keep, trash, size) => `Keep ${keep} · reject ${trash} · frees about ${size}`,
     themeAuto: "System",
     themeLight: "Light",
     themeDark: "Dark",
@@ -140,11 +167,28 @@ const DICT = {
     appearance: "Theme and language",
     themeHeading: "Theme",
     langHeading: "Language",
-    stApproved: "Queued",
-    stExecuting: "Running",
-    stCompleted: "Completed",
-    stPartial: "Partial",
-    stPending: "Pending",
+    stApproved: "Waiting to sync",
+    stExecuting: "Syncing",
+    stCompleted: "Synced",
+    stPartial: "Partly failed",
+    stPending: "Pending review",
+    onedriveLabel: "OneDrive",
+    gphotosLabel: "Google Photos",
+    logUnknownSet: "Unknown set",
+    logUnknownAction: "Sync",
+    logApprove: "Confirmed this set",
+    logApproveAll: "Confirmed this set with AI suggestions",
+    logClusterComplete: "Set sync",
+    logOk: "Done",
+    logError: "Failed",
+    sync_pending: "pending",
+    sync_kept: "kept",
+    sync_staged: "moved to staging",
+    sync_trashed: "moved to recycle bin",
+    sync_uploaded: "uploaded",
+    sync_skipped: "not uploaded",
+    sync_failed: "failed",
+    sync_unknown: "unknown",
   },
 };
 
@@ -169,6 +213,33 @@ function statusBadge(status, t) {
     default:
       return { text: t.stPending, cls: "warn" };
   }
+}
+
+function syncLabel(t, status) {
+  return t[`sync_${status}`] || t.sync_unknown;
+}
+
+function logLabel(t, action) {
+  switch (action) {
+    case "approve":
+      return t.logApprove;
+    case "approve_all":
+      return t.logApproveAll;
+    case "cluster_complete":
+      return t.logClusterComplete;
+    default:
+      return t.logUnknownAction;
+  }
+}
+
+function errorText(err, t, fallback) {
+  if (!err?.status) return fallback;
+  if (err.status === 401) return t.authExpired;
+  if (err.status === 403) return t.forbidden;
+  if (err.status === 404) return t.notFoundRecord;
+  if (err.status === 409) return t.alreadyConfirmed;
+  if (err.status >= 500) return t.serverUnavailable;
+  return fallback;
 }
 
 export default function App() {
@@ -269,7 +340,7 @@ export default function App() {
     } catch (err) {
       setAuth((prev) => ({ ...prev, loading: false }));
       setLoadFailed(true);
-      setError(err.status ? err.message || t.loadErr : t.loadErr);
+      setError(errorText(err, t, t.loadErr));
     }
   }, [t.loadErr]);
 
@@ -309,7 +380,7 @@ export default function App() {
       setNotice(lang === "en" ? `Confirmed "${cluster.title}".` : `已确认「${cluster.title}」。`);
       await loadData();
     } catch (err) {
-      setError(err.status ? err.message || t.confirmErr : t.confirmErr);
+      setError(errorText(err, t, t.confirmErr));
     } finally {
       setBusyId(null);
     }
@@ -325,7 +396,7 @@ export default function App() {
       setNotice(t.fmtApproveAllNotice(res.approved_count || 0));
       await loadData();
     } catch (err) {
-      setError(err.status ? err.message || t.approveAllErr : t.approveAllErr);
+      setError(errorText(err, t, t.approveAllErr));
     } finally {
       setBusyId(null);
     }
@@ -338,6 +409,7 @@ export default function App() {
 
   const cluster = pendingClusters[Math.min(position, pendingClusters.length - 1)];
   const notFound = window.location.pathname !== "/";
+  const activityLogs = logs.filter((l) => l.action !== "execute_photo");
   const reviewing = !notFound && auth.authenticated && tab === "pending" && cluster;
   const clusterId = cluster?.id;
   const decideCurrent = useCallback((photoId, action) => decide(clusterId, photoId, action), [decide, clusterId]);
@@ -468,19 +540,19 @@ export default function App() {
                 {c.photos.map((p) => (
                   <li key={p.id}>
                     <span>{p.filename}</span>
-                    <span>{p.effective_action === "keep" ? t.keep : t.trash}, OneDrive: {p.onedrive_status}, Google Photos: {p.gphotos_status}</span>
+                    <span>{p.effective_action === "keep" ? t.keep : t.trash} · {t.onedriveLabel} {syncLabel(t, p.onedrive_status)} · {t.gphotosLabel} {syncLabel(t, p.gphotos_status)}</span>
                   </li>
                 ))}
               </ul>
             </article>
           );
         })}
-        {logs.length > 0 && (
+        {activityLogs.length > 0 && (
           <section>
             <h2>{t.recentLogs}</h2>
             <ul>
-              {logs.map((l) => (
-                <li key={l.id}><span>{l.cluster_title || l.cluster_id}</span><span>[{l.outcome}] {l.action}: {l.detail}</span></li>
+              {activityLogs.map((l) => (
+                <li key={l.id}><span>{l.cluster_title || t.logUnknownSet}</span><span>{logLabel(t, l.action)} · {l.outcome === "error" ? t.logError : t.logOk}</span></li>
               ))}
             </ul>
           </section>
