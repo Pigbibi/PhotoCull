@@ -16,6 +16,13 @@ from processor.cluster import (
 from processor.config import Config
 from processor.state_db import StateDB
 
+THUMB_EDGE = 160
+
+
+def thumb_key_for(preview_key: str) -> str:
+    """Thumbnails live beside previews under thumbs/ and are not removed on completion."""
+    return f"thumbs/{preview_key}"
+
 
 def _parse_remote_dt(raw_dt: str | None) -> datetime | None:
     if not raw_dt:
@@ -108,6 +115,9 @@ def scan_and_submit(
         taken_at = extract_taken_at(raw_preview_source, fallback_iso=item.get("created_dt"))
         dhash_val = compute_dhash(raw_preview_source)
         preview_jpeg = make_preview_jpeg(raw_preview_source)
+        # A small thumbnail outlives the review preview, so a finished run's
+        # contact sheet still shows each frame (about 5 KB per photo).
+        thumb_jpeg = make_preview_jpeg(raw_preview_source, max_edge=THUMB_EDGE, quality=72)
 
         state_db.upsert_scanned_item(
             onedrive_item_id=item["id"],
@@ -132,6 +142,7 @@ def scan_and_submit(
                 "taken_at": taken_at,
                 "dhash": dhash_val,
                 "preview_jpeg": preview_jpeg,
+                "thumb_jpeg": thumb_jpeg,
             }
         )
 
@@ -188,6 +199,7 @@ def scan_and_submit(
         for idx, member in enumerate(group, start=1):
             preview_key = f"{cluster_id}/{member['id']}.jpg"
             worker_client.upload_preview(preview_key, member["preview_jpeg"])
+            worker_client.upload_preview(thumb_key_for(preview_key), member["thumb_jpeg"])
             pick = picks_by_idx.get(idx, {"action": "keep", "score": 50.0, "reason": "默认保留"})
             photo_payloads.append(
                 {
