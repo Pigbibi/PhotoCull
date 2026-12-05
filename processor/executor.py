@@ -20,7 +20,10 @@ THUMB_EDGE = 160
 
 
 def thumb_key_for(preview_key: str) -> str:
-    """Thumbnails live beside previews under thumbs/ and are not removed on completion."""
+    """Thumbnails live beside previews under thumbs/ and are not removed on completion.
+
+    Must match THUMB_PREFIX in web/src/run-summary.js.
+    """
     return f"thumbs/{preview_key}"
 
 

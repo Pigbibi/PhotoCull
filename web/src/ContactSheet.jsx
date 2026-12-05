@@ -55,7 +55,7 @@ export default function ContactSheet({ t, clusters }) {
       <ol className="sheet-grid">
         {frames.map((frame) => (
           <li key={frame.key}>
-            <figure className={`sheet-frame ${frame.keep ? "is-keep" : "is-drop"}`} tabIndex={0}>
+            <figure className={`sheet-frame ${frame.keep === null ? "is-pending" : frame.keep ? "is-keep" : "is-drop"}`}>
               <div className="sheet-img" data-missing={frame.previewKey ? undefined : "true"}>
                 {frame.previewKey && (
                   <img

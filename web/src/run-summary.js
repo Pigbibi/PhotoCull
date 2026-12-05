@@ -23,6 +23,9 @@ export function frameNumber(n) {
  * Flatten the finished clusters of a run into one contact sheet.
  * A cluster is a duplicate group; photos keep their cluster order.
  */
+// Must match THUMB key layout in processor/executor.py (thumb_key_for).
+export const THUMB_PREFIX = "thumbs/";
+
 export function buildRunSummary(clusters) {
   const frames = [];
   let kept = 0;
@@ -34,16 +37,18 @@ export function buildRunSummary(clusters) {
     if (photos.length === 0) continue;
     groups += 1;
     for (const photo of photos) {
-      const keep = actionOf(photo) === "keep";
-      if (keep) kept += 1;
-      else rejected += 1;
+      // Undecided frames are neither kept nor rejected.
+      const action = actionOf(photo);
+      const keep = action === undefined ? null : action === "keep";
+      if (keep === true) kept += 1;
+      else if (keep === false) rejected += 1;
       frames.push({
         key: `${cluster.id ?? "cluster"}:${photo.id ?? frames.length}`,
         frameNumber: frames.length + 1,
         filename: photo.filename || "",
         // Completed runs delete review previews but keep thumbs/<preview_key>.
         previewKey: photo.preview_key
-          ? (cluster.status === "completed" ? `thumbs/${photo.preview_key}` : photo.preview_key)
+          ? (cluster.status === "completed" ? `${THUMB_PREFIX}${photo.preview_key}` : photo.preview_key)
           : null,
         keep,
         score: scoreText(photo),

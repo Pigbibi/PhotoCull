@@ -83,3 +83,12 @@ test("finished clusters use the kept thumbnail; open clusters use the review pre
   const byCluster = Object.fromEntries(summary.frames.map((f) => [f.key.split(":")[0], f.previewKey]));
   assert.deepEqual(byCluster, { c1: "thumbs/c1/a.jpg", c2: "c2/b.jpg" });
 });
+
+test("undecided frames are counted as neither kept nor rejected", () => {
+  const summary = buildRunSummary([
+    { id: "c1", status: "reviewing", photos: [{ id: "a", preview_key: "c1/a.jpg" }, { id: "b", preview_key: "c1/b.jpg", recommended_action: "keep" }] },
+  ]);
+  assert.equal(summary.kept, 1);
+  assert.equal(summary.rejected, 0);
+  assert.equal(summary.frames[0].keep, null);
+});
