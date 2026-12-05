@@ -9,6 +9,7 @@ import {
 } from "./api.js";
 import Review from "./Review.jsx";
 import StateArt from "./state-art.jsx";
+import ContactSheet from "./ContactSheet.jsx";
 
 const THEME_KEY = "photocull-theme";
 const LANG_KEY = "photocull-lang";
@@ -39,6 +40,11 @@ const DICT = {
     trash: "淘汰",
     pendingReason: "待确认",
     recentLogs: "最近同步记录",
+    runSummary: "已处理批次总览",
+    summaryKept: "保留",
+    summaryRejected: "淘汰",
+    summaryGroups: "重复组",
+    fmtFrameAlt: (n, filename, keep, score) => `第 ${n} 帧：${filename}，${keep === null ? "待确认" : keep ? "已保留" : "已淘汰"}，AI 评分 ${score}`,
     loadErr: "数据加载失败",
     loadErrTitle: "无法加载数据",
     loadErrDesc: "请检查网络连接。",
@@ -126,6 +132,11 @@ const DICT = {
     trash: "Reject",
     pendingReason: "Pending review",
     recentLogs: "Recent sync activity",
+    runSummary: "Processed sets overview",
+    summaryKept: "kept",
+    summaryRejected: "rejected",
+    summaryGroups: "duplicate groups",
+    fmtFrameAlt: (n, filename, keep, score) => `Frame ${n}: ${filename}, ${keep === null ? "pending" : keep ? "kept" : "rejected"}, AI score ${score}`,
     loadErr: "Could not load data",
     loadErrTitle: "Could not load your photos",
     loadErrDesc: "Check the network connection.",
@@ -524,6 +535,7 @@ export default function App() {
     body = (
       <main className="history">
         <h1>{t.tabHistory}</h1>
+        {historyClusters.length > 0 && <ContactSheet t={t} clusters={historyClusters} />}
         {historyClusters.length === 0 && (
           <div className="history-empty">
             <StateArt kind="empty-history" />

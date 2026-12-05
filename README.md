@@ -45,4 +45,4 @@ python3 -m venv .venv
 
 - **Google Photos 权限最小化**：仅使用 `https://www.googleapis.com/auth/photoslibrary.appendonly` 上传精选与建相册，不读写 Google Photos 历史全库，也不执行云端删除。
 - **防误删兜底**：AI 解析失败或缺失字段时全部默认 `keep`；OneDrive 回收站删除严格携带 `If-Match`，禁止自动重试；Google Photos 上传记录写入本地 SQLite 实现严格幂等。
-- **隐私隔离**：上传到 R2 供审核的缩略图会彻底剥离 EXIF 与 GPS 坐标，确认完成后可自动清理 R2 临时预览。
+- **隐私隔离**：上传到 R2 的审核预览图和小缩略图都会剥离 EXIF 与 GPS 坐标。确认完成后，审核预览图会被清理；长边 160 像素的缩略图（`thumbs/`，每张约 5 KB）会保留，用于已完成批次的印样汇总。
