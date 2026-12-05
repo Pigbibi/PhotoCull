@@ -134,7 +134,8 @@ test("full cluster lifecycle: ingest -> preview -> approve -> execute -> complet
 
   // 1. Processor uploads preview images
   const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-  for (const key of ["cl_1/ph_1.jpg", "cl_1/ph_2.jpg"]) {
+  // Each photo gets a review preview and a lasting thumbnail under thumbs/.
+  for (const key of ["cl_1/ph_1.jpg", "cl_1/ph_2.jpg", "thumbs/cl_1/ph_1.jpg", "thumbs/cl_1/ph_2.jpg"]) {
     const putRes = await handleRequest(
       new Request(`https://photocull.example/api/processor/previews/${key}`, {
         method: "PUT",
@@ -271,8 +272,15 @@ test("full cluster lifecycle: ingest -> preview -> approve -> execute -> complet
   const resultBody = await resultRes.json();
   assert.equal(resultBody.cluster.status, "completed");
 
-  // R2 previews cleaned up on completion
-  assert.equal(r2.store.size, 0);
+  // Completion removes the review previews and keeps the thumbnails.
+  assert.deepEqual([...r2.store.keys()].sort(), ["thumbs/cl_1/ph_1.jpg", "thumbs/cl_1/ph_2.jpg"]);
+  const thumbRes = await handleRequest(
+    new Request("https://photocull.example/api/previews/thumbs%2Fcl_1%2Fph_1.jpg", {
+      headers: { Cookie: userCookie },
+    }),
+    env,
+  );
+  assert.equal(thumbRes.status, 200);
 
   // Overview reflects synced & freed metrics
   const ov2 = await (
