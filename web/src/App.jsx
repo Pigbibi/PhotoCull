@@ -8,6 +8,7 @@ import {
   logout,
 } from "./api.js";
 import Review from "./Review.jsx";
+import StateArt from "./state-art.jsx";
 
 const THEME_KEY = "photocull-theme";
 const LANG_KEY = "photocull-lang";
@@ -29,7 +30,7 @@ const DICT = {
     gotIt: "知道了",
     submitting: "提交中…",
     approveAll: "全部组按 AI 推荐确认",
-    emptyPendingTitle: "没有要审的连拍",
+    doneTitle: "这批都挑完了",
     emptyPendingDesc: "新照片同步后会出现在这里。",
     emptyHistoryTitle: "暂无已确认记录",
     emptyHistoryDesc: "确认待审组后，进度与结果会显示在这里。",
@@ -94,7 +95,7 @@ const DICT = {
     gotIt: "Dismiss",
     submitting: "Submitting…",
     approveAll: "Confirm all sets with AI picks",
-    emptyPendingTitle: "No bursts to review",
+    doneTitle: "All sets are done",
     emptyPendingDesc: "New photos appear here after they sync.",
     emptyHistoryTitle: "No confirmed sets yet",
     emptyHistoryDesc: "Confirmed sets and sync status will appear here.",
@@ -419,7 +420,7 @@ export default function App() {
   if (notFound) {
     body = (
       <main className="message-page">
-        <Strip />
+        <StateArt kind="not-found" />
         <h1>{t.notFoundTitle}</h1>
         <p>{t.notFoundDesc}</p>
         <a className="plain-btn" href="/">{t.goHome}</a>
@@ -428,7 +429,7 @@ export default function App() {
   } else if (fullPageError) {
     body = (
       <main className="message-page" role="alert">
-        <Strip />
+        <StateArt kind="error" />
         <h1>{t.loadErrTitle}</h1>
         <p>{t.loadErrDesc}</p>
         <button className="plain-btn" type="button" onClick={loadData}>{t.retry}</button>
@@ -439,7 +440,7 @@ export default function App() {
   } else if (!auth.authenticated) {
     body = (
       <main className="message-page">
-        <Strip />
+        <StateArt kind="signed-out" />
         <h1>{t.loginTitle}</h1>
         <p>{t.loginDesc}</p>
         {auth.login_enabled
@@ -452,7 +453,10 @@ export default function App() {
       <main className="history">
         <h1>{t.tabHistory}</h1>
         {historyClusters.length === 0 && (
-          <p className="hint">{t.emptyHistoryTitle}{lang === "en" ? ". " : "。"}{t.emptyHistoryDesc}</p>
+          <div className="history-empty">
+            <StateArt kind="empty-history" />
+            <p className="hint">{t.emptyHistoryTitle}{lang === "en" ? ". " : "。"}{t.emptyHistoryDesc}</p>
+          </div>
         )}
         {historyClusters.map((c) => {
           const sb = statusBadge(c.status, t);
@@ -486,8 +490,8 @@ export default function App() {
   } else if (!cluster) {
     body = (
       <main className="message-page">
-        <Strip />
-        <h1>{t.emptyPendingTitle}</h1>
+        <StateArt kind="done" />
+        <h1>{t.doneTitle}</h1>
         <p>{t.emptyPendingDesc}</p>
         <button className="plain-btn" type="button" onClick={loadData}>{t.checkNew}</button>
       </main>
@@ -518,14 +522,5 @@ export default function App() {
       {messages}
       {body}
     </div>
-  );
-}
-
-function Strip() {
-  return (
-    <svg className="strip-art" viewBox="0 0 190 70" aria-hidden="true">
-      <path d="M1 10h56v42H1zM67 10h56v42H67zM133 10h56v42h-56z" />
-      <path className="wax" d="M78 32c-2-20 34-26 36-4 1 20-38 24-34 0" />
-    </svg>
   );
 }

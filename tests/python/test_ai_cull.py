@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
+from unittest.mock import patch
 import urllib.error
 
 from processor.ai_cull import FALLBACK_REASON, cull_cluster, parse_cull_response
+from processor.config import Config
 
 
 class AiCullTests(unittest.TestCase):
@@ -103,6 +106,23 @@ class AiCullTests(unittest.TestCase):
         )
         self.assertEqual(parsed["picks"][0]["action"], "trash")
         self.assertEqual(parsed["picks"][1]["action"], "keep")
+
+    def test_config_default_models(self) -> None:
+        with patch.dict(os.environ, {"AI_PROVIDER": "gemini", "AI_MODEL": ""}, clear=True):
+            self.assertEqual(Config.from_env().ai_model, "gemini-flash-lite-latest")
+        with patch.dict(
+            os.environ,
+            {"AI_PROVIDER": "openai", "AI_API_KEY": "sk-test", "AI_MODEL": ""},
+            clear=True,
+        ):
+            with self.assertRaises(ValueError):
+                Config.from_env()
+        with patch.dict(
+            os.environ,
+            {"AI_PROVIDER": "openai", "AI_API_KEY": "sk-test", "AI_MODEL": "custom-model"},
+            clear=True,
+        ):
+            self.assertEqual(Config.from_env().ai_model, "custom-model")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import posixpath
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from processor.ai_cull import cull_cluster
@@ -14,6 +15,17 @@ from processor.cluster import (
 )
 from processor.config import Config
 from processor.state_db import StateDB
+
+
+def _parse_remote_dt(raw_dt: str | None) -> datetime | None:
+    if not raw_dt:
+        return None
+    cleaned = raw_dt.strip().replace("Z", "+00:00")
+    try:
+        dt = datetime.fromisoformat(cleaned)
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def _is_path_within_source_dirs(onedrive_path: str, source_dirs: tuple[str, ...]) -> bool:
@@ -50,10 +62,22 @@ def scan_and_submit(
     state_db: StateDB,
     onedrive: Any,
     worker_client: Any,
+    *,
+    since_days: int | None = None,
+    max_items: int | None = None,
+    max_clusters: int | None = None,
+    now_utc: datetime | None = None,
 ) -> dict[str, int]:
+    eff_since_days = cfg.scan_since_days if since_days is None else max(0, since_days)
+    eff_max_items = cfg.scan_max_items if max_items is None else max(0, max_items)
+    eff_max_clusters = cfg.scan_max_clusters if max_clusters is None else max(0, max_clusters)
+    ref_now = now_utc or datetime.now(timezone.utc)
+    cutoff = ref_now - timedelta(days=eff_since_days) if eff_since_days > 0 else None
+
     remote_items = onedrive.list_photos_recursive(cfg.onedrive_source_dirs)
-    pending_items: list[dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
     skipped_existing = 0
+    skipped_old = 0
 
     for item in remote_items:
         existing = state_db.get_scanned_item(item["id"])
@@ -61,6 +85,25 @@ def scan_and_submit(
             skipped_existing += 1
             continue
 
+        if cutoff is not None:
+            item_dt = _parse_remote_dt(item.get("created_dt"))
+            if item_dt is None or item_dt < cutoff:
+                skipped_old += 1
+                continue
+
+        candidates.append(item)
+
+    candidates.sort(
+        key=lambda x: (_parse_remote_dt(x.get("created_dt")) or datetime.min.replace(tzinfo=timezone.utc), str(x.get("name", ""))),
+        reverse=True,
+    )
+    deferred_items = 0
+    if eff_max_items > 0 and len(candidates) > eff_max_items:
+        deferred_items = len(candidates) - eff_max_items
+        candidates = candidates[:eff_max_items]
+
+    pending_items: list[dict[str, Any]] = []
+    for item in candidates:
         raw_preview_source = onedrive.download_preview_or_content(item["id"])
         taken_at = extract_taken_at(raw_preview_source, fallback_iso=item.get("created_dt"))
         dhash_val = compute_dhash(raw_preview_source)
@@ -100,9 +143,14 @@ def scan_and_submit(
 
     submitted_clusters = 0
     submitted_photos = 0
+    deferred_clusters = 0
 
     for group in clusters:
         if len(group) == 1 and not cfg.include_singletons:
+            continue
+
+        if eff_max_clusters > 0 and submitted_clusters >= eff_max_clusters:
+            deferred_clusters += 1
             continue
 
         cluster_id = _cluster_id_for(group)
@@ -178,6 +226,9 @@ def scan_and_submit(
     return {
         "scanned_remote": len(remote_items),
         "skipped_existing": skipped_existing,
+        "skipped_old": skipped_old,
+        "deferred_items": deferred_items,
+        "deferred_clusters": deferred_clusters,
         "submitted_clusters": submitted_clusters,
         "submitted_photos": submitted_photos,
     }

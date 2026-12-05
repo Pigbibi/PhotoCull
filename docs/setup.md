@@ -69,10 +69,10 @@ GitHub OAuth App 回调地址填写：`https://<你的Worker域名>/api/auth/cal
 
 参考 [deploy/systemd/README.md](../deploy/systemd/README.md) 安装虚拟环境、填写 `.env` 并启动 `photocull-scan.timer` 与 `photocull-exec.timer`。
 
-可以先手动测试一次：
+可以先手动限流试跑一次（仅扫描近 30 天、最多下载 30 张、最多提交 5 组，默认由 `.env` 的 `SCAN_SINCE_DAYS` / `SCAN_MAX_ITEMS` / `SCAN_MAX_CLUSTERS` 控制）：
 
 ```bash
-.venv/bin/python -m processor.cli scan --env-file .env
+.venv/bin/python -m processor.cli scan --env-file .env --since-days 30 --max-items 30 --max-clusters 5
 # 在手机浏览器打开 Worker 页面确认一两组后：
 .venv/bin/python -m processor.cli execute --env-file .env
 .venv/bin/python -m processor.cli status --env-file .env

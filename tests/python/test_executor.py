@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
+from PIL import Image
+
 from processor.config import Config
-from processor.executor import execute_approved
+from processor.executor import execute_approved, scan_and_submit
 from processor.gphotos import GooglePhotosClient
 from processor.state_db import StateDB
 from processor.worker_client import WorkerClient
@@ -299,6 +303,100 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(res, [])
         self.assertEqual(captured_headers.get("authorization"), "Bearer tok_123")
         self.assertEqual(captured_headers.get("user-agent"), "PhotoCull-Processor/1.0")
+
+    def test_scan_and_submit_enforces_since_days_max_items_and_max_clusters(self) -> None:
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 48), color=(40, 120, 200)).save(buf, format="JPEG")
+        sample_jpeg = buf.getvalue()
+
+        class FakeScanOneDrive:
+            def __init__(self) -> None:
+                self.preview_downloads: list[str] = []
+
+            def list_photos_recursive(self, _dirs: tuple[str, ...]) -> list[dict]:
+                return [
+                    {
+                        "id": "OLD_1",
+                        "name": "old.jpg",
+                        "path": "/Pictures/Camera Roll/old.jpg",
+                        "size": 1000,
+                        "etag": '"e0"',
+                        "sha256": "",
+                        "created_dt": "2026-01-01T10:00:00Z",
+                    },
+                    {
+                        "id": "NEW_1",
+                        "name": "new1.jpg",
+                        "path": "/Pictures/Camera Roll/new1.jpg",
+                        "size": 1000,
+                        "etag": '"e1"',
+                        "sha256": "",
+                        "created_dt": "2026-12-01T10:00:00Z",
+                    },
+                    {
+                        "id": "NEW_2",
+                        "name": "new2.jpg",
+                        "path": "/Pictures/Camera Roll/new2.jpg",
+                        "size": 1000,
+                        "etag": '"e2"',
+                        "sha256": "",
+                        "created_dt": "2026-12-02T10:00:00Z",
+                    },
+                    {
+                        "id": "NEW_3",
+                        "name": "new3.jpg",
+                        "path": "/Pictures/Camera Roll/new3.jpg",
+                        "size": 1000,
+                        "etag": '"e3"',
+                        "sha256": "",
+                        "created_dt": "2026-12-02T18:00:00Z",
+                    },
+                ]
+
+            def download_preview_or_content(self, item_id: str) -> bytes:
+                self.preview_downloads.append(item_id)
+                return sample_jpeg
+
+        class FakeScanWorker:
+            def __init__(self) -> None:
+                self.previews: list[str] = []
+                self.clusters: list[dict] = []
+
+            def upload_preview(self, key: str, _data: bytes) -> dict:
+                self.previews.append(key)
+                return {"ok": True}
+
+            def submit_cluster(self, payload: dict) -> dict:
+                self.clusters.append(payload)
+                return {"ok": True}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "state.sqlite3"
+            db = StateDB(db_path)
+            cfg = _make_cfg(db_path)
+            od = FakeScanOneDrive()
+            wk = FakeScanWorker()
+
+            summary = scan_and_submit(
+                cfg,
+                db,
+                od,
+                wk,
+                since_days=30,
+                max_items=2,
+                max_clusters=1,
+                now_utc=datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc),
+            )
+
+            self.assertEqual(summary["scanned_remote"], 4)
+            self.assertEqual(summary["skipped_old"], 1)
+            self.assertEqual(summary["deferred_items"], 1)
+            self.assertEqual(summary["submitted_clusters"], 1)
+            self.assertEqual(summary["deferred_clusters"], 1)
+            # Only the 2 newest recent items should have previews downloaded (never OLD_1 or NEW_1).
+            self.assertEqual(od.preview_downloads, ["NEW_3", "NEW_2"])
+            self.assertEqual(len(wk.clusters), 1)
+            db.close()
 
 
 if __name__ == "__main__":
