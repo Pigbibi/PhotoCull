@@ -396,6 +396,9 @@ class ExecutorTests(unittest.TestCase):
             # Only the 2 newest recent items should have previews downloaded (never OLD_1 or NEW_1).
             self.assertEqual(od.preview_downloads, ["NEW_3", "NEW_2"])
             self.assertEqual(len(wk.clusters), 1)
+            # Every submitted photo gets a review preview and a lasting thumbnail.
+            preview_keys = [p["preview_key"] for p in wk.clusters[0]["photos"]]
+            self.assertEqual(sorted(wk.previews), sorted(preview_keys + [f"thumbs/{k}" for k in preview_keys]))
             db.close()
 
 
