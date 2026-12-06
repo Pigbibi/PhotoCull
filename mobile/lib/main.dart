@@ -3,6 +3,8 @@ import "package:flutter/material.dart";
 import "models/photo_models.dart";
 import "services/photo_source.dart";
 import "services/execution_pipeline.dart";
+import "services/review_api_client.dart";
+import "widgets/light_table_review_page.dart";
 import "services/scan_pipeline.dart";
 import "services/target_uploader.dart";
 import "services/worker_api_client.dart";
@@ -59,6 +61,54 @@ class PhotoCullMobileApp extends StatelessWidget {
     }
   }
 
+
+  Future<void> _openLightTable() async {
+    final baseUrl = _workerUrlController.text.trim();
+    final cookie = _sessionCookieController.text.trim();
+    if (baseUrl.isEmpty || cookie.isEmpty) {
+      setState(() => _status = "Worker URL and review session cookie are required to open Light Table.");
+      return;
+    }
+
+    setState(() {
+      _running = true;
+      _status = "Loading pending burst sets...";
+    });
+
+    final client = ReviewApiClient(baseUrl: baseUrl, sessionCookie: cookie);
+    try {
+      final pending = await client.fetchPendingClusters();
+      if (!mounted) return;
+      if (pending.isEmpty) {
+        setState(() => _status = "No pending burst sets waiting for review.");
+        client.close();
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => LightTableReviewPage(
+            cluster: pending.first,
+            apiClient: client,
+            onConfirmed: () => Navigator.of(context).pop(),
+          ),
+        ),
+      );
+      client.close();
+      if (mounted) {
+        setState(() => _status = "Returned from Light Table review.");
+      }
+    } catch (err) {
+      client.close();
+      if (mounted) {
+        setState(() => _status = "Failed to load Light Table: $err");
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _running = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -95,6 +145,7 @@ class _ScanHomePageState extends State<ScanHomePage> {
   final _tokenController = TextEditingController();
   final _deviceIdController = TextEditingController(text: "mobile-device-1");
   final _targetTokenController = TextEditingController();
+  final _sessionCookieController = TextEditingController();
 
   TargetProvider _targetProvider = TargetProvider.onedrive;
   bool _running = false;
@@ -106,6 +157,7 @@ class _ScanHomePageState extends State<ScanHomePage> {
     _tokenController.dispose();
     _deviceIdController.dispose();
     _targetTokenController.dispose();
+    _sessionCookieController.dispose();
     super.dispose();
   }
 
@@ -179,6 +231,14 @@ class _ScanHomePageState extends State<ScanHomePage> {
             ),
             obscureText: true,
           ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _sessionCookieController,
+            decoration: const InputDecoration(
+              labelText: "Review Session Cookie (for Light Table)",
+            ),
+            obscureText: true,
+          ),
           const SizedBox(height: 16),
           SegmentedButton<TargetProvider>(
             segments: const [
@@ -200,6 +260,11 @@ class _ScanHomePageState extends State<ScanHomePage> {
           OutlinedButton(
             onPressed: _running ? null : _runExecute,
             child: const Text("Execute Approved Clusters"),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: _running ? null : _openLightTable,
+            child: const Text("Open Light Table Review"),
           ),
           const SizedBox(height: 16),
           Text(_status),
