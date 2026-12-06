@@ -2,7 +2,7 @@
 
 脱离手机的旅行连拍 AI 筛选与双云同步工作台。
 
-- **收集端（小米 14T）**：手机只开启 **OneDrive 自动备份原图**，关闭 Google Photos 自动备份；本地想删随时删，互不影响。
+- **收集端（手机）**：手机只开启 **OneDrive 自动备份原图**，关闭 Google Photos 自动备份；本地想删随时删，互不影响。
 - **后台处理（Mac mini · Ubuntu Server）**：定时扫描 OneDrive，按拍摄时间窗口 + 64 位 dHash 对连拍聚类，拼图交由多模态 AI 对比选优，并将去 EXIF 的缩略图推送到云端。
 - **云端审核（Cloudflare Worker + D1 + R2）**：手机浏览器打开即可快速确认「保留 / 淘汰」，无需公网 IP 或内网穿透。
 - **执行同步**：Ubuntu 后台拉取确认结果——淘汰照片带 `If-Match` 移入 OneDrive 回收站（或暂存目录），保留精选通过 `photoslibrary.appendonly` 幂等上传至 Google Photos 并按旅程建相册。
@@ -10,7 +10,7 @@
 ## 架构简图
 
 ```text
-小米 14T (只开 OneDrive 自动备份)
+手机 (只开 OneDrive 自动备份)
           │
           ▼
        OneDrive (原片主库)

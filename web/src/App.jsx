@@ -6,6 +6,7 @@ import {
   fetchClusters,
   fetchLogs,
   logout,
+  requestScanNow,
 } from "./api.js";
 import Review from "./Review.jsx";
 import StateArt from "./state-art.jsx";
@@ -25,6 +26,9 @@ const DICT = {
     loginBtn: "使用 GitHub 登录",
     loginDisabled: "登录暂未开放。",
     refresh: "刷新",
+    scanNow: "立即扫描新照片",
+    scanRequestedNotice: "已提交扫描请求，后台将在 10 分钟内拉取新照片。",
+    scanRequestErr: "提交扫描请求失败，请重试。",
     logout: "退出登录",
     tabHistory: "历史记录",
     close: "关闭",
@@ -117,6 +121,9 @@ const DICT = {
     loginBtn: "Sign in with GitHub",
     loginDisabled: "Sign-in is not available yet.",
     refresh: "Refresh",
+    scanNow: "Scan for new photos now",
+    scanRequestedNotice: "Scan requested. The background processor will scan within 10 minutes.",
+    scanRequestErr: "Could not request a scan. Try again.",
     logout: "Sign out",
     tabHistory: "History",
     close: "Close",
@@ -413,6 +420,20 @@ export default function App() {
     }
   }
 
+  async function handleRequestScan() {
+    setBusyId("SCAN");
+    setError(null);
+    setNotice(null);
+    try {
+      await requestScanNow();
+      setNotice(t.scanRequestedNotice);
+    } catch (err) {
+      setError(errorText(err, t, t.scanRequestErr));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function handleLogout() {
     await logout();
     await loadData();
@@ -472,6 +493,7 @@ export default function App() {
             <summary className="text-btn">{t.settings}</summary>
             <div className="menu">
               <button type="button" onClick={(e) => { setTab("history"); e.currentTarget.closest("details").open = false; }}>{t.tabHistory} ({historyClusters.length})</button>
+              <button type="button" disabled={busyId !== null} onClick={(e) => { e.currentTarget.closest("details").open = false; handleRequestScan(); }}>{t.scanNow}</button>
               <button type="button" onClick={loadData}>{t.refresh}</button>
               <button type="button" onClick={handleLogout}>{t.logout}{auth.user?.login ? ` @${auth.user.login}` : ""}</button>
             </div>
@@ -578,6 +600,7 @@ export default function App() {
         <h1>{t.doneTitle}</h1>
         <p>{t.emptyPendingDesc}</p>
         <button className="plain-btn" type="button" onClick={loadData}>{t.checkNew}</button>
+        <button className="text-btn" type="button" disabled={busyId !== null} onClick={handleRequestScan}>{t.scanNow}</button>
       </main>
     );
   } else {
