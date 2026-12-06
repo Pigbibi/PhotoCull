@@ -129,6 +129,10 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         summary = execute_approved(cfg, state_db, onedrive, gphotos, worker)
+        scan_req = worker.fetch_scan_request()
+        if scan_req.get("requested"):
+            worker.clear_scan_request()
+            summary["on_demand_scan"] = scan_and_submit(cfg, state_db, onedrive, worker)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 1 if summary.get("failed_count", 0) > 0 else 0
     finally:

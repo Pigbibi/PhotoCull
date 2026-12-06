@@ -11,9 +11,11 @@ import {
   upsertClusterFromProcessor,
 } from "./db.js";
 
+const SCAN_REQUEST_KEY = "_control/scan-request.json";
+
 function sanitizePreviewKey(rawKey) {
   const decoded = decodeURIComponent(rawKey || "").replace(/^\/+/, "");
-  if (!decoded || decoded.includes("..") || decoded.length > 200) {
+  if (!decoded || decoded.includes("..") || decoded.length > 200 || decoded.startsWith("_control/")) {
     return null;
   }
   return decoded;
@@ -71,6 +73,25 @@ export async function handleRequest(request, env) {
       return Response.json({ clusters });
     }
 
+    if (url.pathname === "/api/processor/scan-request" && method === "GET") {
+      if (!env?.PREVIEWS) {
+        return Response.json({ requested: false });
+      }
+      const obj = await env.PREVIEWS.get(SCAN_REQUEST_KEY);
+      if (!obj) {
+        return Response.json({ requested: false });
+      }
+      const payload = await obj.json().catch(() => ({}));
+      return Response.json({ requested: true, requested_at: payload.requested_at || null });
+    }
+
+    if (url.pathname === "/api/processor/scan-request" && method === "DELETE") {
+      if (env?.PREVIEWS) {
+        await env.PREVIEWS.delete(SCAN_REQUEST_KEY);
+      }
+      return Response.json({ ok: true });
+    }
+
     const resultMatch = url.pathname.match(/^\/api\/processor\/clusters\/([^/]+)\/result$/);
     if (resultMatch && method === "POST") {
       const clusterId = decodeURIComponent(resultMatch[1]);
@@ -99,6 +120,19 @@ export async function handleRequest(request, env) {
     if (url.pathname === "/api/overview" && method === "GET") {
       const overview = await getOverview(env.DB);
       return Response.json(overview);
+    }
+
+    if (url.pathname === "/api/scan-request" && method === "POST") {
+      if (!env?.PREVIEWS) {
+        return Response.json({ error: "R2 PREVIEWS binding missing" }, { status: 500 });
+      }
+      const requestedAt = new Date().toISOString();
+      await env.PREVIEWS.put(
+        SCAN_REQUEST_KEY,
+        JSON.stringify({ requested_at: requestedAt, requested_by: session.login || "owner" }),
+        { httpMetadata: { contentType: "application/json" } },
+      );
+      return Response.json({ ok: true, requested_at: requestedAt }, { status: 202 });
     }
 
     if (url.pathname === "/api/clusters" && method === "GET") {
