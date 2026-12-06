@@ -10,6 +10,7 @@ import {
 import Review from "./Review.jsx";
 import StateArt from "./state-art.jsx";
 import ContactSheet from "./ContactSheet.jsx";
+import SampleSheet from "./SampleSheet.jsx";
 
 const THEME_KEY = "photocull-theme";
 const LANG_KEY = "photocull-lang";
@@ -24,6 +25,12 @@ const DICT = {
     loginDesc: "逐组对比连拍照片，保留清晰的照片并淘汰重复的。",
     loginBtn: "使用 GitHub 登录",
     loginDisabled: "登录暂未开放。",
+    loginNote: "你的照片始终保存在你自己的存储空间中。",
+    sampleSheetTitle: "示例印样 · 第 14 组连拍",
+    sampleSheetCount: "6 帧",
+    sampleUnmarked: "未标记的帧等待你决定",
+    sampleCredit: "示例照片：“Heron 2” 与 “Heron 3”，Wikimedia Commons，CC0。",
+    sampleSheetAria: "示例印样，共 6 帧：第 01、02 帧标记为保留，第 03、05、06 帧标记为淘汰，第 04 帧未标记。",
     refresh: "刷新",
     logout: "退出登录",
     tabHistory: "历史记录",
@@ -116,6 +123,12 @@ const DICT = {
     loginDesc: "Compare each burst, keep the sharp frames, and reject the repeats.",
     loginBtn: "Sign in with GitHub",
     loginDisabled: "Sign-in is not available yet.",
+    loginNote: "Your photos stay in your own storage.",
+    sampleSheetTitle: "Sample sheet · burst 14",
+    sampleSheetCount: "6 frames",
+    sampleUnmarked: "Unmarked frames wait for you",
+    sampleCredit: "Sample photos: “Heron 2” and “Heron 3”, Wikimedia Commons, CC0.",
+    sampleSheetAria: "Sample contact sheet of 6 frames: frames 01 and 02 marked keep, frames 03, 05, and 06 marked reject, and frame 04 unmarked.",
     refresh: "Refresh",
     logout: "Sign out",
     tabHistory: "History",
@@ -522,13 +535,16 @@ export default function App() {
     body = <main className="message-page"><p>{t.loading}</p></main>;
   } else if (!auth.authenticated) {
     body = (
-      <main className="message-page">
-        <StateArt kind="signed-out" />
-        <h1>{t.loginTitle}</h1>
-        <p>{t.loginDesc}</p>
-        {auth.login_enabled
-          ? <a className="confirm" href="/api/auth/login">{t.loginBtn}</a>
-          : <p>{t.loginDisabled}</p>}
+      <main className="signin">
+        <section className="signin-copy">
+          <h1>{t.loginTitle}</h1>
+          <p className="signin-lead">{t.loginDesc}</p>
+          {auth.login_enabled
+            ? <a className="confirm" href="/api/auth/login">{t.loginBtn}</a>
+            : <p className="signin-disabled">{t.loginDisabled}</p>}
+          <p className="signin-note">{t.loginNote}</p>
+        </section>
+        <SampleSheet t={t} />
       </main>
     );
   } else if (tab === "history") {
