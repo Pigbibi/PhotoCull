@@ -75,7 +75,10 @@ export async function listClusters(db, status = "pending_review") {
   }
 
   const clusterResult = await clusterQuery.all();
-  const clusters = clusterResult?.results || [];
+  return hydrateClustersWithPhotos(db, clusterResult?.results || []);
+}
+
+async function hydrateClustersWithPhotos(db, clusters) {
   if (clusters.length === 0) return [];
 
   const placeholders = clusters.map(() => "?").join(", ");
@@ -388,35 +391,7 @@ export async function getApprovedClustersForProcessor(db, { sourceType, deviceId
     .bind(...binds)
     .all();
 
-  const clusters = clusterResult?.results || [];
-  if (clusters.length === 0) return [];
-
-  const placeholders = clusters.map(() => "?").join(", ");
-  const ids = clusters.map((c) => c.id);
-  const photoResult = await db
-    .prepare(
-      `SELECT * FROM photos
-       WHERE cluster_id IN (${placeholders})
-       ORDER BY sort_order ASC, filename ASC`,
-    )
-    .bind(...ids)
-    .all();
-
-  const byCluster = new Map();
-  for (const photo of photoResult?.results || []) {
-    if (!byCluster.has(photo.cluster_id)) {
-      byCluster.set(photo.cluster_id, []);
-    }
-    byCluster.get(photo.cluster_id).push({
-      ...photo,
-      effective_action: photo.user_action || photo.recommended_action,
-    });
-  }
-
-  return clusters.map((c) => ({
-    ...c,
-    photos: byCluster.get(c.id) || [],
-  }));
+  return hydrateClustersWithPhotos(db, clusterResult?.results || []);
 }
 
 export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
@@ -429,20 +404,27 @@ export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
   const results = Array.isArray(payload?.results) ? payload.results : [];
   let hasFailure = false;
 
+  const isOneDriveSource = (existing.source_type || "onedrive") === "onedrive";
+  const isGPhotosTarget = (existing.target_provider || "gphotos") === "gphotos";
+
   for (const item of results) {
     if (!item?.photo_id) continue;
     const sourceStatus = item.source_status || item.onedrive_status || "kept";
     const targetStatus = item.target_status || item.gphotos_status || "skipped";
-    const onedriveStatus = item.onedrive_status || sourceStatus;
-    const gphotosStatus = item.gphotos_status || targetStatus;
+    const onedriveStatus =
+      item.onedrive_status || (isOneDriveSource ? sourceStatus : "skipped");
+    const gphotosStatus =
+      item.gphotos_status || (isGPhotosTarget ? targetStatus : "skipped");
     const targetItemId = item.target_item_id || item.gphotos_media_item_id || null;
+    const gphotosMediaId =
+      item.gphotos_media_item_id || (isGPhotosTarget ? targetItemId : null);
     const errorMsg = item.error_message || null;
-    if (
+    const itemFailed =
       sourceStatus === "failed" ||
       targetStatus === "failed" ||
       onedriveStatus === "failed" ||
-      gphotosStatus === "failed"
-    ) {
+      gphotosStatus === "failed";
+    if (itemFailed) {
       hasFailure = true;
     }
 
@@ -461,7 +443,7 @@ export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
       .bind(
         onedriveStatus,
         gphotosStatus,
-        targetItemId,
+        gphotosMediaId,
         sourceStatus,
         targetStatus,
         targetItemId,
@@ -471,9 +453,10 @@ export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
       )
       .run();
 
-    const outcome =
-      onedriveStatus === "failed" || gphotosStatus === "failed" ? "error" : "ok";
-    const detail = `OneDrive:${onedriveStatus} / GooglePhotos:${gphotosStatus}${errorMsg ? ` (${errorMsg})` : ""}`;
+    const outcome = itemFailed ? "error" : "ok";
+    const detail = isOneDriveSource && isGPhotosTarget
+      ? `OneDrive:${onedriveStatus} / GooglePhotos:${gphotosStatus}${errorMsg ? ` (${errorMsg})` : ""}`
+      : `${existing.source_type}:${sourceStatus} / ${existing.target_provider}:${targetStatus}${errorMsg ? ` (${errorMsg})` : ""}`;
 
     await db
       .prepare(

@@ -12,7 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "../..");
 const MIGRATION_SQL = fs
   .readdirSync(path.join(ROOT_DIR, "migrations"))
-  .filter((name) => name.endsWith(".sql"))
+  .filter((name) => /^\d{4}_.*\.sql$/.test(name))
   .sort()
   .map((name) => fs.readFileSync(path.join(ROOT_DIR, "migrations", name), "utf8"))
   .join("\n");
@@ -529,7 +529,10 @@ test("multi-source mobile clusters submit, filter approved by source/device, and
   assert.equal(resultBody.cluster.status, "completed");
   assert.equal(resultBody.cluster.photos[0].target_status, "uploaded");
   assert.equal(resultBody.cluster.photos[0].target_item_id, "od-uploaded-123");
+  assert.equal(resultBody.cluster.photos[0].gphotos_status, "skipped");
+  assert.equal(resultBody.cluster.photos[0].gphotos_media_item_id, null);
   assert.equal(resultBody.cluster.photos[1].source_status, "trashed");
+  assert.equal(resultBody.cluster.photos[1].onedrive_status, "skipped");
 
   // Reject invalid source_type and target_provider
   const badSource = await handleRequest(
