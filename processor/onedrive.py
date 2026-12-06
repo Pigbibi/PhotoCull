@@ -101,7 +101,12 @@ class OneDriveClient:
                     return json.loads(raw.decode("utf-8")) if raw else {}
             except urllib.error.HTTPError as exc:
                 # Only refresh token once on 401 for non-destructive reads; never retry DELETE.
-                if exc.code == 401 and not refreshed and method != "DELETE":
+                if (
+                    exc.code == 401
+                    and not refreshed
+                    and method != "DELETE"
+                    and attempt + 1 < max_attempts
+                ):
                     refreshed = True
                     self._refresh_access_token()
                     continue

@@ -81,5 +81,37 @@ class OneDriveClientRetryTests(unittest.TestCase):
         self.assertEqual(calls["n"], 1)
 
 
+    def test_get_retries_429_and_503_http_errors(self) -> None:
+        cli = self._client()
+        calls = {"n": 0}
+
+        def fake_urlopen(req, timeout=60):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(b"rate limit"))
+            if calls["n"] == 2:
+                raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(b"busy"))
+            return _FakeResp({"value": [1]})
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep"):
+            data = cli._request("GET", "https://graph.microsoft.com/v1.0/me/drive/root/children")
+        self.assertEqual(data, {"value": [1]})
+        self.assertEqual(calls["n"], 3)
+
+    def test_401_on_final_attempt_raises_instead_of_returning_none(self) -> None:
+        cli = self._client()
+        calls = {"n": 0}
+
+        def fake_urlopen(req, timeout=60):
+            calls["n"] += 1
+            if calls["n"] < 4:
+                raise urllib.error.URLError("Temporary failure in name resolution")
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"expired"))
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep"):
+            with self.assertRaises(OneDriveError):
+                cli._request("GET", "https://graph.microsoft.com/v1.0/me/drive/root/children")
+        self.assertEqual(calls["n"], 4)
+
 if __name__ == "__main__":
     unittest.main()
