@@ -57,6 +57,10 @@ export function fetchLogs(limit = 40) {
   return requestJson(`/api/logs?limit=${limit}`);
 }
 
+export function requestScanNow() {
+  return requestJson("/api/scan-request", { method: "POST" });
+}
+
 export function previewUrl(previewKey) {
   return `/api/previews/${encodeURIComponent(previewKey)}`;
 }

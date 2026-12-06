@@ -56,7 +56,12 @@ function createMockR2() {
   return {
     store,
     async put(key, body, opts = {}) {
-      const buf = body instanceof ArrayBuffer ? new Uint8Array(body) : new Uint8Array(body);
+      const buf =
+        typeof body === "string"
+          ? new TextEncoder().encode(body)
+          : body instanceof ArrayBuffer
+            ? new Uint8Array(body)
+            : new Uint8Array(body);
       store.set(key, {
         body: buf,
         httpMetadata: opts.httpMetadata || {},
@@ -68,6 +73,9 @@ function createMockR2() {
       return {
         body: item.body,
         httpMetadata: item.httpMetadata,
+        async json() {
+          return JSON.parse(new TextDecoder().decode(item.body));
+        },
       };
     },
     async delete(key) {
@@ -339,4 +347,31 @@ test("approve-all-recommended approves all pending clusters", async () => {
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.approved_count, 1);
+});
+
+test("on-demand scan-request lifecycle between web user and processor", async () => {
+  const db = createMockD1();
+  const r2 = createMockR2();
+  const env = makeEnv(db, r2);
+  const procHeaders = { Authorization: `Bearer ${env.PROCESSOR_TOKEN}` };
+  const userCookie = await createUserCookie(env);
+
+  const initial = await (await handleRequest(new Request("https://photocull.example/api/processor/scan-request", { headers: procHeaders }), env)).json();
+  assert.equal(initial.requested, false);
+
+  const reqRes = await handleRequest(new Request("https://photocull.example/api/scan-request", { method: "POST", headers: { Cookie: userCookie } }), env);
+  assert.equal(reqRes.status, 202);
+
+  const blockedPreview = await handleRequest(new Request("https://photocull.example/api/previews/_control%2Fscan-request.json", { headers: { Cookie: userCookie } }), env);
+  assert.equal(blockedPreview.status, 400);
+
+  const pending = await (await handleRequest(new Request("https://photocull.example/api/processor/scan-request", { headers: procHeaders }), env)).json();
+  assert.equal(pending.requested, true);
+  assert.ok(pending.requested_at);
+
+  const delRes = await handleRequest(new Request("https://photocull.example/api/processor/scan-request", { method: "DELETE", headers: procHeaders }), env);
+  assert.equal(delRes.status, 200);
+
+  const after = await (await handleRequest(new Request("https://photocull.example/api/processor/scan-request", { headers: procHeaders }), env)).json();
+  assert.equal(after.requested, false);
 });
