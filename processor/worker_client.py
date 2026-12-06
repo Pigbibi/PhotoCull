@@ -74,3 +74,9 @@ class WorkerClient:
             f"/api/processor/clusters/{encoded_id}/result",
             json_body=result_payload,
         )
+
+    def fetch_scan_request(self) -> dict[str, Any]:
+        return self._request("GET", "/api/processor/scan-request")
+
+    def clear_scan_request(self) -> dict[str, Any]:
+        return self._request("DELETE", "/api/processor/scan-request")
