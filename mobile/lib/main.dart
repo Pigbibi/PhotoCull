@@ -2,7 +2,9 @@ import "package:flutter/material.dart";
 
 import "models/photo_models.dart";
 import "services/photo_source.dart";
+import "services/execution_pipeline.dart";
 import "services/scan_pipeline.dart";
+import "services/target_uploader.dart";
 import "services/worker_api_client.dart";
 
 void main() {
@@ -11,6 +13,51 @@ void main() {
 
 class PhotoCullMobileApp extends StatelessWidget {
   const PhotoCullMobileApp({super.key});
+
+
+  Future<void> _runExecute() async {
+    final baseUrl = _workerUrlController.text.trim();
+    final token = _tokenController.text.trim();
+    final deviceId = _deviceIdController.text.trim();
+    final targetToken = _targetTokenController.text.trim();
+    if (baseUrl.isEmpty || token.isEmpty || deviceId.isEmpty) {
+      setState(() => _status = "Worker URL, processor token, and device ID are required.");
+      return;
+    }
+
+    setState(() {
+      _running = true;
+      _status = "Executing approved clusters for this device...";
+    });
+
+    final client = WorkerApiClient(baseUrl: baseUrl, processorToken: token);
+    try {
+      final uploaders = <TargetProvider, TargetUploader>{
+        if (targetToken.isNotEmpty)
+          TargetProvider.onedrive: OneDriveUploader(accessToken: targetToken),
+        if (targetToken.isNotEmpty)
+          TargetProvider.gphotos: GooglePhotosUploader(accessToken: targetToken),
+      };
+      final executor = MobileExecutionPipeline(
+        source: PhotoManagerSource(),
+        workerClient: client,
+        deviceId: deviceId,
+        uploaders: uploaders,
+      );
+      final summary = await executor.executeApproved();
+      setState(() {
+        _status =
+            "Executed ${summary.processedClusters} clusters: ${summary.uploadedPhotos} uploaded, ${summary.trashedPhotos} trashed, ${summary.failedPhotos} failed.";
+      });
+    } catch (err) {
+      setState(() => _status = "Execution failed: $err");
+    } finally {
+      client.close();
+      if (mounted) {
+        setState(() => _running = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +94,7 @@ class _ScanHomePageState extends State<ScanHomePage> {
   final _workerUrlController = TextEditingController();
   final _tokenController = TextEditingController();
   final _deviceIdController = TextEditingController(text: "mobile-device-1");
+  final _targetTokenController = TextEditingController();
 
   TargetProvider _targetProvider = TargetProvider.onedrive;
   bool _running = false;
@@ -57,6 +105,7 @@ class _ScanHomePageState extends State<ScanHomePage> {
     _workerUrlController.dispose();
     _tokenController.dispose();
     _deviceIdController.dispose();
+    _targetTokenController.dispose();
     super.dispose();
   }
 
@@ -122,6 +171,14 @@ class _ScanHomePageState extends State<ScanHomePage> {
             controller: _deviceIdController,
             decoration: const InputDecoration(labelText: "Device ID"),
           ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _targetTokenController,
+            decoration: const InputDecoration(
+              labelText: "Target Cloud Access Token (optional for Local Only)",
+            ),
+            obscureText: true,
+          ),
           const SizedBox(height: 16),
           SegmentedButton<TargetProvider>(
             segments: const [
@@ -137,7 +194,12 @@ class _ScanHomePageState extends State<ScanHomePage> {
           const SizedBox(height: 20),
           FilledButton(
             onPressed: _running ? null : _runScan,
-            child: Text(_running ? "Scanning..." : "Scan & Submit Bursts"),
+            child: Text(_running ? "Working..." : "Scan & Submit Bursts"),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: _running ? null : _runExecute,
+            child: const Text("Execute Approved Clusters"),
           ),
           const SizedBox(height: 16),
           Text(_status),
