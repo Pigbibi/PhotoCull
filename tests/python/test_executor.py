@@ -401,6 +401,90 @@ class ExecutorTests(unittest.TestCase):
             self.assertEqual(sorted(wk.previews), sorted(preview_keys + [f"thumbs/{k}" for k in preview_keys]))
             db.close()
 
+    def test_config_defaults_skip_singletons_and_widen_dhash_distance(self) -> None:
+        from unittest.mock import patch
+
+        with patch.dict("os.environ", {}, clear=True):
+            cfg = Config.from_env(dotenv_path=Path("/nonexistent/.env"))
+        self.assertFalse(cfg.include_singletons)
+        self.assertEqual(cfg.dhash_max_distance, 16)
+
+    def test_scan_and_submit_skips_singletons_when_disabled(self) -> None:
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 48), color=(40, 120, 200)).save(buf, format="JPEG")
+        sample_jpeg = buf.getvalue()
+
+        class FakeOneDrive:
+            def list_photos_recursive(self, _dirs: tuple[str, ...]) -> list[dict]:
+                return [
+                    {
+                        "id": "SINGLE_1",
+                        "name": "single.jpg",
+                        "path": "/Pictures/Camera Roll/single.jpg",
+                        "size": 1000,
+                        "etag": '"e1"',
+                        "sha256": "",
+                        "created_dt": "2026-12-01T10:00:00Z",
+                    },
+                    {
+                        "id": "BURST_1",
+                        "name": "burst1.jpg",
+                        "path": "/Pictures/Camera Roll/burst1.jpg",
+                        "size": 1000,
+                        "etag": '"e2"',
+                        "sha256": "",
+                        "created_dt": "2026-12-02T10:00:00Z",
+                    },
+                    {
+                        "id": "BURST_2",
+                        "name": "burst2.jpg",
+                        "path": "/Pictures/Camera Roll/burst2.jpg",
+                        "size": 1000,
+                        "etag": '"e3"',
+                        "sha256": "",
+                        "created_dt": "2026-12-02T10:00:10Z",
+                    },
+                ]
+
+            def download_preview_or_content(self, _item_id: str) -> bytes:
+                return sample_jpeg
+
+        class FakeWorker:
+            def __init__(self) -> None:
+                self.previews: list[str] = []
+                self.clusters: list[dict] = []
+
+            def upload_preview(self, key: str, _data: bytes) -> dict:
+                self.previews.append(key)
+                return {"ok": True}
+
+            def submit_cluster(self, payload: dict) -> dict:
+                self.clusters.append(payload)
+                return {"ok": True}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "state.sqlite3"
+            db = StateDB(db_path)
+            cfg = Config(
+                **{**_make_cfg(db_path).__dict__, "include_singletons": False, "dhash_max_distance": 16}
+            )
+            wk = FakeWorker()
+            summary = scan_and_submit(
+                cfg,
+                db,
+                FakeOneDrive(),
+                wk,
+                since_days=30,
+                max_items=10,
+                max_clusters=10,
+                now_utc=datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc),
+            )
+            self.assertEqual(summary["submitted_clusters"], 1)
+            self.assertEqual(summary["submitted_photos"], 2)
+            self.assertEqual(len(wk.clusters), 1)
+            self.assertEqual(len(wk.clusters[0]["photos"]), 2)
+            db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,16 +17,16 @@ permissions: {}
 
 jobs:
   verify:
-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@82c526d81ed9ccf54fd418bb3f6c8075163aa96f
+    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@7a52ec1272af17c52d715088dde716c2ab1e8503
     permissions:
       contents: read
     with:
-      kit_ref: 82c526d81ed9ccf54fd418bb3f6c8075163aa96f
+      kit_ref: 7a52ec1272af17c52d715088dde716c2ab1e8503
       environment: web-production
       base_url: ${{ inputs.base_url }}
       pages_json: '[{"path":"/","selector":"#root"}]'
       write_guard_path: /api/clusters/approve-all-recommended
-      ttl_seconds: ${{ inputs.ttl_seconds }}
+      ttl_seconds: ${{ fromJSON(inputs.ttl_seconds || '300') }}
       upload_screenshots: false
     secrets:
       VERIFY_SESSION_SECRET: ${{ secrets.VERIFY_SESSION_SECRET }}
