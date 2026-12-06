@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -79,18 +80,20 @@ class OneDriveClient:
         extra_headers: dict[str, str] | None = None,
         expect_json: bool = True,
     ) -> Any:
-        for attempt in range(2):
-            token = self._get_token()
-            headers = {"Authorization": f"Bearer {token}"}
-            if extra_headers:
-                headers.update(extra_headers)
-            body_bytes = None
-            if json_body is not None:
-                body_bytes = json.dumps(json_body).encode("utf-8")
-                headers["Content-Type"] = "application/json"
-
-            req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+        max_attempts = 4 if method == "GET" else 2
+        refreshed = False
+        for attempt in range(max_attempts):
             try:
+                token = self._get_token()
+                headers = {"Authorization": f"Bearer {token}"}
+                if extra_headers:
+                    headers.update(extra_headers)
+                body_bytes = None
+                if json_body is not None:
+                    body_bytes = json.dumps(json_body).encode("utf-8")
+                    headers["Content-Type"] = "application/json"
+
+                req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     raw = resp.read()
                     if not expect_json:
@@ -98,11 +101,20 @@ class OneDriveClient:
                     return json.loads(raw.decode("utf-8")) if raw else {}
             except urllib.error.HTTPError as exc:
                 # Only refresh token once on 401 for non-destructive reads; never retry DELETE.
-                if exc.code == 401 and attempt == 0 and method != "DELETE":
+                if exc.code == 401 and not refreshed and method != "DELETE":
+                    refreshed = True
                     self._refresh_access_token()
+                    continue
+                if method == "GET" and exc.code in (429, 500, 502, 503, 504) and attempt + 1 < max_attempts:
+                    time.sleep(min(2 ** attempt, 8))
                     continue
                 detail = exc.read().decode("utf-8", errors="replace")
                 raise OneDriveError(f"Graph {method} {url} failed ({exc.code}): {detail}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                if method == "GET" and attempt + 1 < max_attempts:
+                    time.sleep(min(2 ** attempt, 8))
+                    continue
+                raise OneDriveError(f"Graph {method} {url} network error: {exc}") from exc
 
     def _list_children_url(self, folder_path: str) -> str:
         clean = "/" + folder_path.strip("/")
