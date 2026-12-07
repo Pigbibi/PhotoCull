@@ -1,4 +1,5 @@
 import { cullBurstWithAi, validateCullRequest } from "./ai-cull.js";
+import { generateMomentsWithAi, validateMomentsRequest } from "./ai-moments.js";
 import { getSession, handleAuthRoute, isProcessorAuthorized } from "./auth.js";
 import {
   approveAllRecommended,
@@ -109,6 +110,16 @@ export async function handleRequest(request, env) {
         return Response.json({ error: validated.error }, { status: 400 });
       }
       const result = await cullBurstWithAi(validated, env, env?.FETCH_IMPL || fetch);
+      return Response.json(result);
+    }
+
+    if (url.pathname === "/api/processor/ai-moments" && method === "POST") {
+      const body = await readJsonBody(request);
+      const validated = validateMomentsRequest(body);
+      if (validated.error) {
+        return Response.json({ error: validated.error }, { status: 400 });
+      }
+      const result = await generateMomentsWithAi(validated, env, env?.FETCH_IMPL || fetch);
       return Response.json(result);
     }
 

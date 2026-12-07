@@ -3,16 +3,19 @@ package com.pigbibi.photocull.network
 import com.pigbibi.photocull.model.AiCullResult
 import com.pigbibi.photocull.model.AiPick
 import com.pigbibi.photocull.model.CullAction
+import com.pigbibi.photocull.model.MomentsResult
+import com.pigbibi.photocull.model.MomentsStyle
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
- * Calls the Cloudflare Worker `/api/processor/ai-cull` endpoint so Gemini API keys
- * never live inside the Android APK. Fails safe to all KEEP on any error.
+ * Calls the Cloudflare Worker AI endpoints (`/api/processor/ai-cull` and `/api/processor/ai-moments`)
+ * so Gemini API keys never live inside the Android APK. Always falls back safely on errors.
  */
 class AiCullClient(
     private val workerBaseUrl: String,
@@ -56,6 +59,46 @@ class AiCullClient(
         }
     }
 
+    fun generateMoments(
+        contactSheetBase64: String,
+        count: Int,
+        targetCount: Int = minOf(9, count),
+        style: MomentsStyle = MomentsStyle.CASUAL,
+        themeHint: String = "",
+    ): MomentsResult {
+        val safeTarget = targetCount.coerceIn(1, minOf(9, count.coerceAtLeast(1)))
+        if (workerBaseUrl.isBlank() || processorToken.isBlank() || contactSheetBase64.isBlank()) {
+            return fallbackMoments(count, safeTarget, themeHint, "未配置云端 AI 代理，已均匀挑出候选九宫格")
+        }
+
+        val payload = JSONObject()
+            .put("contact_sheet_base64", contactSheetBase64)
+            .put("count", count)
+            .put("target_count", safeTarget)
+            .put("style", style.wire)
+            .put("theme_hint", themeHint.trim().take(120))
+            .toString()
+
+        val req = Request.Builder()
+            .url("${workerBaseUrl.trimEnd('/')}/api/processor/ai-moments")
+            .header("Authorization", "Bearer $processorToken")
+            .header("User-Agent", "PhotoCull-Android/1.0")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        return try {
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return fallbackMoments(count, safeTarget, themeHint)
+                }
+                val body = resp.body?.string().orEmpty()
+                parseMomentsResponse(body, count, safeTarget, themeHint)
+            }
+        } catch (_: Exception) {
+            fallbackMoments(count, safeTarget, themeHint)
+        }
+    }
+
     internal fun parseResponse(raw: String, count: Int, defaultAlbum: String): AiCullResult {
         return try {
             val root = JSONObject(raw)
@@ -83,6 +126,64 @@ class AiCullClient(
         }
     }
 
+    internal fun parseMomentsResponse(
+        raw: String,
+        count: Int,
+        targetCount: Int,
+        themeHint: String,
+    ): MomentsResult {
+        val safeTarget = targetCount.coerceIn(1, minOf(9, count.coerceAtLeast(1)))
+        return try {
+            val root = JSONObject(raw)
+            val indicesArr = root.optJSONArray("selected_indices")
+                ?: return fallbackMoments(count, safeTarget, themeHint)
+            val selected = mutableListOf<Int>()
+            val seen = HashSet<Int>()
+            for (i in 0 until indicesArr.length()) {
+                val idx = indicesArr.optInt(i, -1)
+                if (idx !in 1..count || idx in seen) continue
+                seen.add(idx)
+                selected.add(idx)
+                if (selected.size >= safeTarget) break
+            }
+            if (selected.isEmpty()) return fallbackMoments(count, safeTarget, themeHint)
+            for (i in 1..count) {
+                if (selected.size >= safeTarget) break
+                if (i !in seen) {
+                    seen.add(i)
+                    selected.add(i)
+                }
+            }
+
+            val captionsArr = root.optJSONArray("captions")
+            val captions = mutableListOf<String>()
+            if (captionsArr != null) {
+                for (i in 0 until captionsArr.length()) {
+                    val text = captionsArr.optString(i, "").trim()
+                    if (text.isNotEmpty()) captions.add(text)
+                    if (captions.size >= 3) break
+                }
+            }
+            val finalCaptions = if (captions.isNotEmpty()) {
+                captions
+            } else {
+                fallbackMoments(count, safeTarget, themeHint).captions
+            }
+            val tip = root.optString("layout_tip", "").trim().ifBlank {
+                "已按视觉节奏和画面多样性完成九宫格排布"
+            }
+            val isFallback = root.optBoolean("is_fallback", false)
+            MomentsResult(
+                selectedIndices = selected,
+                captions = finalCaptions,
+                layoutTip = tip,
+                isFallback = isFallback,
+            )
+        } catch (_: Exception) {
+            fallbackMoments(count, safeTarget, themeHint)
+        }
+    }
+
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
@@ -94,5 +195,41 @@ class AiCullClient(
             suggestedAlbum = defaultAlbum,
             picks = (1..count).map { AiPick(it, CullAction.KEEP, 50.0, reason) },
         )
+
+        fun fallbackMoments(
+            count: Int,
+            targetCount: Int,
+            themeHint: String = "",
+            reason: String = "AI 暂不可用，已均匀挑出候选九宫格供微调",
+        ): MomentsResult {
+            val safeCount = count.coerceAtLeast(1)
+            val safeTarget = targetCount.coerceIn(1, minOf(9, safeCount))
+            val selected = mutableListOf<Int>()
+            val seen = HashSet<Int>()
+            if (safeTarget == safeCount) {
+                for (i in 1..safeCount) selected.add(i)
+            } else {
+                val step = (safeCount - 1).toDouble() / (safeTarget - 1).coerceAtLeast(1)
+                for (k in 0 until safeTarget) {
+                    val idx = (1.0 + k * step).roundToInt().coerceIn(1, safeCount)
+                    if (seen.add(idx)) selected.add(idx)
+                }
+                for (i in 1..safeCount) {
+                    if (selected.size >= safeTarget) break
+                    if (seen.add(i)) selected.add(i)
+                }
+            }
+            val prefix = themeHint.trim().takeIf { it.isNotEmpty() }?.let { "$it，" }.orEmpty()
+            return MomentsResult(
+                selectedIndices = selected,
+                captions = listOf(
+                    "${prefix}挑了几张最近喜欢的瞬间，拼成九宫格存个档。",
+                    "${prefix}好天气和好心情，都留在相册里了。",
+                    if (themeHint.isNotBlank()) "${themeHint.trim()} · 今日切片" else "今日切片，慢慢翻看。",
+                ),
+                layoutTip = reason,
+                isFallback = true,
+            )
+        }
     }
 }

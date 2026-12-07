@@ -110,3 +110,22 @@ data class LedgerStats(
     val syncedGPhotos: Int,
     val trashedCount: Int,
 )
+
+enum class MomentsStyle(val wire: String, val label: String) {
+    CASUAL("casual", "松弛日常"),
+    POETIC("poetic", "文艺电影感"),
+    WITTY("witty", "幽默俏皮"),
+    MINIMAL("minimal", "极简短句");
+
+    companion object {
+        fun fromWire(value: String?): MomentsStyle =
+            entries.firstOrNull { it.wire == value?.trim()?.lowercase() } ?: CASUAL
+    }
+}
+
+data class MomentsResult(
+    val selectedIndices: List<Int>,
+    val captions: List<String>,
+    val layoutTip: String,
+    val isFallback: Boolean = false,
+)

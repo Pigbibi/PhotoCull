@@ -277,6 +277,41 @@ class SyncLedgerDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         writableDatabase.update("photos", cv, "media_id = ?", arrayOf(mediaId.toString()))
     }
 
+    fun listRecentKeptPhotos(
+        sinceDays: Int,
+        limit: Int = 24,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<LocalPhoto> {
+        val cutoffMs = nowMs - sinceDays.coerceAtLeast(1) * 24L * 3600L * 1000L
+        val items = mutableListOf<LocalPhoto>()
+        readableDatabase.rawQuery(
+            """
+            SELECT media_id, content_uri, display_name, taken_at_ms, size_bytes, mime_type
+            FROM photos
+            WHERE trashed = 0
+              AND taken_at_ms >= ?
+              AND (user_action = 'keep' OR (user_action IS NULL AND ai_action = 'keep'))
+            ORDER BY taken_at_ms DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(cutoffMs.toString(), limit.coerceIn(1, 48).toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                items.add(
+                    LocalPhoto(
+                        mediaId = c.getLong(0),
+                        contentUri = c.getString(1),
+                        displayName = c.getString(2),
+                        takenAtMs = c.getLong(3),
+                        sizeBytes = c.getLong(4),
+                        mimeType = c.getString(5),
+                    ),
+                )
+            }
+        }
+        return items
+    }
+
     fun readStats(target: SyncTarget): LedgerStats {
         val db = readableDatabase
         fun queryCount(sql: String): Int =
