@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import "package:flutter/material.dart";
+import "package:flutter/scheduler.dart";
 
 import "../models/review_models.dart";
 import "../services/review_api_client.dart";
@@ -118,20 +119,28 @@ class _LightTableReviewPageState extends State<LightTableReviewPage> {
     super.dispose();
   }
 
+  void _applyStateSafely(VoidCallback mutate) {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(mutate);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    } else {
+      setState(mutate);
+    }
+  }
+
   void _markLoaded(String photoId) {
     if (!mounted || _state.loadedPreviewIds.contains(photoId)) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _state.loadedPreviewIds.contains(photoId)) return;
-      setState(() => _state.markPreviewLoaded(photoId));
-    });
+    _applyStateSafely(() => _state.markPreviewLoaded(photoId));
   }
 
   void _markFailed(String photoId) {
     if (!mounted || _state.failedPreviewIds.contains(photoId)) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _state.failedPreviewIds.contains(photoId)) return;
-      setState(() => _state.markPreviewFailed(photoId));
-    });
+    _applyStateSafely(() => _state.markPreviewFailed(photoId));
   }
 
   void _retryFailedPreviews() {
