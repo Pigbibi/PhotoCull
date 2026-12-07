@@ -294,7 +294,7 @@ class SyncLedgerDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
             ORDER BY taken_at_ms DESC
             LIMIT ?
             """.trimIndent(),
-            arrayOf(cutoffMs.toString(), limit.coerceIn(1, 48).toString()),
+            arrayOf(cutoffMs.toString(), limit.coerceIn(1, 200).toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 items.add(
@@ -310,6 +310,20 @@ class SyncLedgerDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
             }
         }
         return items
+    }
+
+    fun readRecentAiScores(sinceDays: Int, nowMs: Long = System.currentTimeMillis()): Map<Long, Double> {
+        val cutoffMs = nowMs - sinceDays.coerceAtLeast(1) * 24L * 3600L * 1000L
+        val scores = HashMap<Long, Double>()
+        readableDatabase.rawQuery(
+            "SELECT media_id, ai_score FROM photos WHERE trashed = 0 AND taken_at_ms >= ?",
+            arrayOf(cutoffMs.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                scores[c.getLong(0)] = c.getDouble(1)
+            }
+        }
+        return scores
     }
 
     fun readStats(target: SyncTarget): LedgerStats {

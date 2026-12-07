@@ -48,6 +48,7 @@ import com.pigbibi.photocull.background.BackgroundScheduler
 import com.pigbibi.photocull.data.AppConfig
 import com.pigbibi.photocull.data.SecureConfigStore
 import com.pigbibi.photocull.data.SyncLedgerDb
+import com.pigbibi.photocull.domain.MomentsCandidateSelector
 import com.pigbibi.photocull.media.MediaStoreScanner
 import com.pigbibi.photocull.media.SafeTrashHelper
 import com.pigbibi.photocull.model.CullAction
@@ -256,16 +257,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun loadMomentsCandidates(sinceDays: Int): List<LocalPhoto> = withContext(Dispatchers.IO) {
-        val kept = ledgerDb.listRecentKeptPhotos(sinceDays = sinceDays, limit = 24)
-        if (kept.size >= 24) return@withContext kept
-        val knownIds = kept.map { it.mediaId }.toSet()
-        val extra = MediaStoreScanner.scanRecentImages(
-            resolver = contentResolver,
-            sinceDays = sinceDays,
-            knownMediaIds = knownIds,
-            maxItems = 24 - kept.size,
+        val kept = ledgerDb.listRecentKeptPhotos(sinceDays = sinceDays, limit = 120)
+        val aiScores = ledgerDb.readRecentAiScores(sinceDays = sinceDays)
+        val combined = if (kept.size >= 120) {
+            kept
+        } else {
+            val knownIds = kept.map { it.mediaId }.toSet()
+            val extra = MediaStoreScanner.scanRecentImages(
+                resolver = contentResolver,
+                sinceDays = sinceDays,
+                knownMediaIds = knownIds,
+                maxItems = 120 - kept.size,
+            )
+            kept + extra
+        }
+        MomentsCandidateSelector.selectDiverseBest(
+            photos = combined,
+            aiScores = aiScores,
+            maxCandidates = 24,
         )
-        (kept + extra).sortedByDescending { it.takenAtMs }.take(24)
     }
 
     private fun handleClusterConfirm(

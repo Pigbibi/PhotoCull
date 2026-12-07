@@ -740,12 +740,14 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
                   {
                     text: JSON.stringify({
                       selected_indices: [12, 3, 12, 99, 5, 1, 8, 2, 7, 10, 4],
+                      best_index: 5,
+                      photo_reasons: { "5": "Golden hour light and sharpest focus", "12": "Clean framing" },
                       captions: [
-                        "京都傍晚的风很轻，刚好看完一整场日落。",
-                        "走了两万步，把喜欢的角落拼成了九宫格。",
-                        "十月尾巴，红叶刚好。",
+                        "Quiet autumn dusk in Kyoto, kept the best light.",
+                        "Twenty thousand steps and one calm sunset.",
+                        "Late October leaves, just right.",
                       ],
-                      layout_tip: "第5张红叶放中宫，前后冷暖交替",
+                      layout_tip: "Hero sunset centered at #5 with balanced tones.",
                     }),
                   },
                 ],
@@ -765,7 +767,8 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
         target_count: 9,
         contact_sheet_base64: "AAAA",
         style: "poetic",
-        theme_hint: "京都红叶",
+        language: "en",
+        theme_hint: "Kyoto autumn",
       }),
     }),
     envWithGemini,
@@ -773,11 +776,14 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
   assert.equal(okRes.status, 200);
   const okJson = await okRes.json();
   assert.equal(okJson.is_fallback, false);
+  assert.equal(okJson.language, "en");
+  assert.equal(okJson.best_index, 5);
+  assert.equal(okJson.photo_reasons["5"], "Golden hour light and sharpest focus");
   assert.deepEqual(okJson.selected_indices, [12, 3, 5, 1, 8, 2, 7, 10, 4]);
   assert.equal(okJson.captions.length, 3);
-  assert.equal(okJson.layout_tip, "第5张红叶放中宫，前后冷暖交替");
+  assert.equal(okJson.layout_tip, "Hero sunset centered at #5 with balanced tones.");
 
-  // Upstream failure returns deterministic evenly spaced fallback without crashing
+  // Upstream failure returns localized deterministic evenly spaced fallback without crashing
   const envFail = {
     ...envWithGemini,
     FETCH_IMPL: async () => new Response("error", { status: 502 }),
@@ -788,9 +794,10 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
       headers: procHeaders,
       body: JSON.stringify({
         count: 12,
-        target_count: 9,
+        target_count: 4,
+        language: "ja",
         contact_sheet_base64: "AAAA",
-        theme_hint: "海边周末",
+        theme_hint: "京都",
       }),
     }),
     envFail,
@@ -798,7 +805,9 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
   assert.equal(failRes.status, 200);
   const failJson = await failRes.json();
   assert.equal(failJson.is_fallback, true);
-  assert.equal(failJson.selected_indices.length, 9);
-  assert.equal(new Set(failJson.selected_indices).size, 9);
-  assert.ok(failJson.captions.length >= 1);
+  assert.equal(failJson.language, "ja");
+  assert.equal(failJson.selected_indices.length, 4);
+  assert.equal(new Set(failJson.selected_indices).size, 4);
+  assert.ok(failJson.selected_indices.includes(failJson.best_index));
+  assert.ok(failJson.captions[0].includes("京都"));
 });

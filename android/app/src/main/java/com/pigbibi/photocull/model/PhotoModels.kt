@@ -123,9 +123,25 @@ enum class MomentsStyle(val wire: String, val label: String) {
     }
 }
 
+enum class MomentsLanguage(val wire: String, val label: String) {
+    ZH("zh", "简体中文"),
+    ZH_TW("zh-tw", "繁體中文"),
+    EN("en", "English"),
+    JA("ja", "日本語"),
+    BILINGUAL("bilingual", "中英双语");
+
+    companion object {
+        fun fromWire(value: String?): MomentsLanguage =
+            entries.firstOrNull { it.wire == value?.trim()?.lowercase() } ?: ZH
+    }
+}
+
 data class MomentsResult(
     val selectedIndices: List<Int>,
+    val bestIndex: Int?,
+    val photoReasons: Map<Int, String> = emptyMap(),
     val captions: List<String>,
     val layoutTip: String,
+    val language: MomentsLanguage = MomentsLanguage.ZH,
     val isFallback: Boolean = false,
 )
