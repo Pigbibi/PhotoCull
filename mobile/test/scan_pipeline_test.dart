@@ -100,6 +100,64 @@ void main() {
     expect((firstPhoto["sha256"] as String).length, 64);
   });
 
+  test("MobileScanPipeline falls back to thumbnail preview on non-JPEG original and preserves 64-char sha256", () async {
+    Map<String, Object?>? submittedCluster;
+    final mockClient = MockClient((request) async {
+      if (request.url.path.startsWith("/api/processor/previews/")) {
+        return http.Response(jsonEncode({"ok": true}), 200);
+      }
+      if (request.url.path == "/api/processor/clusters") {
+        submittedCluster = jsonDecode(request.body) as Map<String, Object?>;
+        return http.Response(jsonEncode({"skipped": false}), 201);
+      }
+      return http.Response("not found", 404);
+    });
+
+    final thumb = _sampleJpeg();
+    final t0 = DateTime.utc(2026, 12, 1, 13, 0, 0);
+    final pipeline = MobileScanPipeline(
+      source: _FakePhotoSource(
+        [
+          LocalPhotoAsset(assetId: "heic-1", filename: "IMG_1.HEIC", takenAt: t0, sizeBytes: 100, thumbnailBytes: thumb),
+          LocalPhotoAsset(
+            assetId: "missing-orig-2",
+            filename: "IMG_2.HEIC",
+            takenAt: t0.add(const Duration(seconds: 2)),
+            sizeBytes: 100,
+            thumbnailBytes: thumb,
+          ),
+        ],
+        originals: {
+          // Non-JPEG bytes simulate an undecodable HEIC original
+          "heic-1": Uint8List.fromList([0, 0, 0, 24, 102, 116, 121, 112]),
+        },
+      ),
+      workerClient: WorkerApiClient(
+        baseUrl: "https://photocull.example",
+        processorToken: "tok",
+        httpClient: mockClient,
+      ),
+      deviceId: "iphone-test",
+    );
+
+    final summary = await pipeline.scanAndSubmit(targetProvider: TargetProvider.onedrive);
+    expect(summary.submittedClusters, 1);
+    expect(summary.failedClusters, 0);
+    final photos = submittedCluster!["photos"] as List<Object?>;
+    for (final raw in photos) {
+      expect(((raw as Map<String, Object?>)["sha256"] as String).length, 64);
+    }
+  });
+
+  test("PhotoManagerSource refuses silent permanent delete on Android", () async {
+    final androidSource = PhotoManagerSource(isIOS: false);
+    expect(androidSource.sourceType, SourceType.androidMedia);
+    await expectLater(
+      androidSource.moveToSystemTrash(["asset-1"]),
+      throwsA(isA<UnsupportedError>()),
+    );
+  });
+
   test("TargetProvider.fromWire fails safe to none on unknown values", () {
     expect(TargetProvider.fromWire("onedrive"), TargetProvider.onedrive);
     expect(TargetProvider.fromWire("gphotos"), TargetProvider.gphotos);

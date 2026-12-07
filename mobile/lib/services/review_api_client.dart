@@ -40,7 +40,10 @@ class ReviewApiClient {
     if (decoded is! Map<String, Object?>) {
       throw WorkerApiException(resp.statusCode, "Expected JSON object response");
     }
-    final raw = decoded["clusters"] as List<Object?>? ?? const <Object?>[];
+    final raw = decoded["clusters"];
+    if (raw is! List<Object?>) {
+      throw WorkerApiException(resp.statusCode, "Response missing 'clusters' array");
+    }
     return raw
         .whereType<Map<String, Object?>>()
         .map(ReviewCluster.fromJson)

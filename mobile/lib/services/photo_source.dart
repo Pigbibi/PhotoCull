@@ -21,9 +21,15 @@ abstract class PhotoSource {
 
 /// Native iOS PhotoKit / Android MediaStore adapter backed by photo_manager.
 class PhotoManagerSource implements PhotoSource {
+  PhotoManagerSource({bool? isIOS}) : _isIOS = isIOS;
+
+  final bool? _isIOS;
+
+  bool get _runningOnIOS => _isIOS ?? Platform.isIOS;
+
   @override
   SourceType get sourceType =>
-      Platform.isIOS ? SourceType.iosPhotos : SourceType.androidMedia;
+      _runningOnIOS ? SourceType.iosPhotos : SourceType.androidMedia;
 
   @override
   Future<List<LocalPhotoAsset>> scanRecentPhotos({
@@ -96,7 +102,7 @@ class PhotoManagerSource implements PhotoSource {
   @override
   Future<List<String>> moveToSystemTrash(List<String> assetIds) async {
     if (assetIds.isEmpty) return const <String>[];
-    if (!Platform.isIOS) {
+    if (!_runningOnIOS) {
       // PhotoManager.editor.deleteWithIds performs a silent permanent delete on Android.
       // Refuse deletion until Android MediaStore.createTrashRequest is wired natively.
       throw UnsupportedError(

@@ -1,3 +1,5 @@
+import "dart:typed_data";
+
 import "package:crypto/crypto.dart";
 
 import "../models/photo_models.dart";
@@ -78,17 +80,23 @@ class MobileScanPipeline {
           final previewKey = "$clusterId/$photoId.jpg";
 
           // Prefer original bytes for accurate sha256 and high-res review preview;
-          // fall back to thumbnail only if original bytes are temporarily unavailable.
+          // fall back to JPEG thumbnail when original bytes are unavailable or
+          // encoded in a format (e.g. HEIC) that the pure-Dart decoder cannot decode.
           final originalBytes = await source.readOriginalBytes(asset.assetId);
-          final sourceBytes =
-              (originalBytes != null && originalBytes.isNotEmpty)
-                  ? originalBytes
-                  : asset.thumbnailBytes;
-          final digest =
-              (originalBytes != null && originalBytes.isNotEmpty)
-                  ? sha256.convert(originalBytes).toString()
-                  : "";
-          final previewBytes = DhashClusterer.buildStrippedPreview(sourceBytes);
+          final hasOriginal = originalBytes != null && originalBytes.isNotEmpty;
+          final digest = sha256
+              .convert(hasOriginal ? originalBytes : asset.thumbnailBytes)
+              .toString();
+          Uint8List previewBytes;
+          if (hasOriginal) {
+            try {
+              previewBytes = DhashClusterer.buildStrippedPreview(originalBytes);
+            } on FormatException {
+              previewBytes = DhashClusterer.buildStrippedPreview(asset.thumbnailBytes);
+            }
+          } else {
+            previewBytes = DhashClusterer.buildStrippedPreview(asset.thumbnailBytes);
+          }
           await workerClient.uploadPreview(previewKey, previewBytes);
 
           // Safe default: keep every frame until AI scoring or human review marks rejects.
