@@ -83,18 +83,19 @@ class MobileScanPipeline {
           // fall back to JPEG thumbnail when original bytes are unavailable or
           // encoded in a format (e.g. HEIC) that the pure-Dart decoder cannot decode.
           final originalBytes = await source.readOriginalBytes(asset.assetId);
-          final hasOriginal = originalBytes != null && originalBytes.isNotEmpty;
-          final digest = sha256
-              .convert(hasOriginal ? originalBytes : asset.thumbnailBytes)
-              .toString();
-          Uint8List previewBytes;
-          if (hasOriginal) {
+          final String digest;
+          final Uint8List previewBytes;
+          if (originalBytes != null && originalBytes.isNotEmpty) {
+            digest = sha256.convert(originalBytes).toString();
+            Uint8List rendered;
             try {
-              previewBytes = DhashClusterer.buildStrippedPreview(originalBytes);
+              rendered = DhashClusterer.buildStrippedPreview(originalBytes);
             } on FormatException {
-              previewBytes = DhashClusterer.buildStrippedPreview(asset.thumbnailBytes);
+              rendered = DhashClusterer.buildStrippedPreview(asset.thumbnailBytes);
             }
+            previewBytes = rendered;
           } else {
+            digest = sha256.convert(asset.thumbnailBytes).toString();
             previewBytes = DhashClusterer.buildStrippedPreview(asset.thumbnailBytes);
           }
           await workerClient.uploadPreview(previewKey, previewBytes);
