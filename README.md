@@ -39,3 +39,10 @@ npm run build
 - **Google Photos 权限最小化**：仅使用 `https://www.googleapis.com/auth/photoslibrary.appendonly` 上传精选，不读写 Google Photos 历史全库，也不执行云端删除。
 - **防误删兜底**：AI 解析失败或异常时全部默认 `keep`；Android 端仅通过 `MediaStore.createTrashRequest` 移入系统回收站（用户显式确认），绝不静默硬删。
 - **密钥隔离**：`AI_API_KEY` 仅保存在 Cloudflare Worker Secret；手机端 OAuth 凭据与设备 Token 加密保存在 Android 本地。
+
+## 可选参考：Web 审片台（`web/`）
+
+仓库同时保留了基于 Cloudflare Workers + D1 + R2 的中性灰网页灯箱前端（`web/`）与对应审片 API（`worker/`），作为开源用户的备选参考实现：
+
+- **定位区别**：默认主方案以 Android 原生端作为唯一源头，直接读取本地原图并同步三端，Worker 仅作 AI 评分代理；`web/` 方案则展示了「任意客户端推预览图到 R2/D1 → 浏览器大屏挑片 → 确认后下发执行」的完整云端审片台形态。
+- **按需启用**：不使用 Web 审片台时无需配置任何后台定时任务，也不产生额外费用；如需基于它接入自己的相册源或桌面端，可直接参考 `web/` 与 `worker/` 中的接口定义。
