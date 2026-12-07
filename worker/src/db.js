@@ -6,6 +6,8 @@ const VALID_CLUSTER_STATUSES = new Set([
   "completed",
   "partial_failed",
 ]);
+export const VALID_SOURCE_TYPES = new Set(["onedrive", "ios_photos", "android_media"]);
+export const VALID_TARGET_PROVIDERS = new Set(["gphotos", "onedrive", "none"]);
 
 function nowIso() {
   return new Date().toISOString();
@@ -73,7 +75,10 @@ export async function listClusters(db, status = "pending_review") {
   }
 
   const clusterResult = await clusterQuery.all();
-  const clusters = clusterResult?.results || [];
+  return hydrateClustersWithPhotos(db, clusterResult?.results || []);
+}
+
+async function hydrateClustersWithPhotos(db, clusters) {
   if (clusters.length === 0) return [];
 
   const placeholders = clusters.map(() => "?").join(", ");
@@ -239,6 +244,34 @@ export async function upsertClusterFromProcessor(db, payload) {
     return { cluster: await getClusterById(db, payload.id), skipped: true };
   }
 
+  const sourceType =
+    payload.source_type === undefined || payload.source_type === null || payload.source_type === ""
+      ? "onedrive"
+      : String(payload.source_type).trim();
+  if (!VALID_SOURCE_TYPES.has(sourceType)) {
+    return { error: `Invalid source_type: ${sourceType}`, status: 400 };
+  }
+
+  const targetProvider =
+    payload.target_provider === undefined || payload.target_provider === null || payload.target_provider === ""
+      ? "gphotos"
+      : String(payload.target_provider).trim();
+  if (!VALID_TARGET_PROVIDERS.has(targetProvider)) {
+    return { error: `Invalid target_provider: ${targetProvider}`, status: 400 };
+  }
+
+  const sourceDeviceId =
+    typeof payload.source_device_id === "string"
+      ? payload.source_device_id.trim().slice(0, 128)
+      : "";
+
+  for (const p of payload.photos) {
+    const assetId = String(p?.source_asset_id || p?.onedrive_item_id || "").trim();
+    if (!p?.id || !assetId || !p?.filename || !p?.preview_key) {
+      return { error: "Missing required photo fields or source identifier", status: 400 };
+    }
+  }
+
   const now = nowIso();
   const albumName =
     typeof payload.album_name === "string" && payload.album_name.trim()
@@ -247,13 +280,19 @@ export async function upsertClusterFromProcessor(db, payload) {
 
   await db
     .prepare(
-      `INSERT INTO clusters (id, title, album_name, captured_at, photo_count, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'pending_review', ?, ?)
+      `INSERT INTO clusters (
+         id, title, album_name, captured_at, photo_count, status,
+         source_type, source_device_id, target_provider, created_at, updated_at
+       )
+       VALUES (?, ?, ?, ?, ?, 'pending_review', ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          title = excluded.title,
          album_name = excluded.album_name,
          captured_at = excluded.captured_at,
          photo_count = excluded.photo_count,
+         source_type = excluded.source_type,
+         source_device_id = excluded.source_device_id,
+         target_provider = excluded.target_provider,
          updated_at = excluded.updated_at`,
     )
     .bind(
@@ -262,6 +301,9 @@ export async function upsertClusterFromProcessor(db, payload) {
       albumName,
       payload.captured_at || now,
       payload.photos.length,
+      sourceType,
+      sourceDeviceId,
+      targetProvider,
       now,
       now,
     )
@@ -270,17 +312,22 @@ export async function upsertClusterFromProcessor(db, payload) {
   for (let i = 0; i < payload.photos.length; i += 1) {
     const p = payload.photos[i];
     const rec = VALID_ACTIONS.has(p.recommended_action) ? p.recommended_action : "keep";
+    const sourceAssetId = String(p.source_asset_id || p.onedrive_item_id || "").trim();
+    const itemKey = p.onedrive_item_id
+      ? String(p.onedrive_item_id)
+      : `${sourceType}:${sourceDeviceId}:${sourceAssetId}`;
     await db
       .prepare(
         `INSERT INTO photos (
            id, cluster_id, onedrive_item_id, onedrive_etag, onedrive_path,
-           filename, size_bytes, sha256, taken_at, preview_key,
+           source_asset_id, filename, size_bytes, sha256, taken_at, preview_key,
            recommended_action, ai_score, ai_reason, sort_order, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(onedrive_item_id) DO UPDATE SET
            cluster_id = excluded.cluster_id,
            onedrive_etag = excluded.onedrive_etag,
            onedrive_path = excluded.onedrive_path,
+           source_asset_id = excluded.source_asset_id,
            filename = excluded.filename,
            size_bytes = excluded.size_bytes,
            sha256 = excluded.sha256,
@@ -295,9 +342,10 @@ export async function upsertClusterFromProcessor(db, payload) {
       .bind(
         p.id,
         payload.id,
-        p.onedrive_item_id,
+        itemKey,
         p.onedrive_etag || "",
-        p.onedrive_path || p.filename,
+        p.onedrive_path || p.source_path || p.filename,
+        sourceAssetId,
         p.filename,
         Number(p.size_bytes || 0),
         p.sha256 || "",
@@ -315,8 +363,35 @@ export async function upsertClusterFromProcessor(db, payload) {
   return { cluster: await getClusterById(db, payload.id), skipped: false };
 }
 
-export async function getApprovedClustersForProcessor(db) {
-  return listClusters(db, "approved");
+export async function getApprovedClustersForProcessor(db, { sourceType, deviceId } = {}) {
+  const safeSource = typeof sourceType === "string" && sourceType.trim() ? sourceType.trim() : null;
+  const safeDevice = typeof deviceId === "string" && deviceId.trim() ? deviceId.trim() : null;
+  if (!safeSource && !safeDevice) {
+    return listClusters(db, "approved");
+  }
+
+  const clauses = ["status = 'approved'"];
+  const binds = [];
+  if (safeSource) {
+    clauses.push("source_type = ?");
+    binds.push(safeSource);
+  }
+  if (safeDevice) {
+    clauses.push("source_device_id = ?");
+    binds.push(safeDevice);
+  }
+
+  const clusterResult = await db
+    .prepare(
+      `SELECT * FROM clusters
+       WHERE ${clauses.join(" AND ")}
+       ORDER BY captured_at DESC, created_at DESC
+       LIMIT 50`,
+    )
+    .bind(...binds)
+    .all();
+
+  return hydrateClustersWithPhotos(db, clusterResult?.results || []);
 }
 
 export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
@@ -329,12 +404,27 @@ export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
   const results = Array.isArray(payload?.results) ? payload.results : [];
   let hasFailure = false;
 
+  const isOneDriveSource = (existing.source_type || "onedrive") === "onedrive";
+  const isGPhotosTarget = (existing.target_provider || "gphotos") === "gphotos";
+
   for (const item of results) {
     if (!item?.photo_id) continue;
-    const onedriveStatus = item.onedrive_status || "kept";
-    const gphotosStatus = item.gphotos_status || "skipped";
+    const sourceStatus = item.source_status || item.onedrive_status || "kept";
+    const targetStatus = item.target_status || item.gphotos_status || "skipped";
+    const onedriveStatus =
+      item.onedrive_status || (isOneDriveSource ? sourceStatus : "skipped");
+    const gphotosStatus =
+      item.gphotos_status || (isGPhotosTarget ? targetStatus : "skipped");
+    const targetItemId = item.target_item_id || item.gphotos_media_item_id || null;
+    const gphotosMediaId =
+      item.gphotos_media_item_id || (isGPhotosTarget ? targetItemId : null);
     const errorMsg = item.error_message || null;
-    if (onedriveStatus === "failed" || gphotosStatus === "failed") {
+    const itemFailed =
+      sourceStatus === "failed" ||
+      targetStatus === "failed" ||
+      onedriveStatus === "failed" ||
+      gphotosStatus === "failed";
+    if (itemFailed) {
       hasFailure = true;
     }
 
@@ -344,22 +434,29 @@ export async function recordClusterResult(db, r2Bucket, clusterId, payload) {
          SET onedrive_status = ?,
              gphotos_status = ?,
              gphotos_media_item_id = COALESCE(?, gphotos_media_item_id),
+             source_status = ?,
+             target_status = ?,
+             target_item_id = COALESCE(?, target_item_id),
              error_message = ?
          WHERE id = ? AND cluster_id = ?`,
       )
       .bind(
         onedriveStatus,
         gphotosStatus,
-        item.gphotos_media_item_id || null,
+        gphotosMediaId,
+        sourceStatus,
+        targetStatus,
+        targetItemId,
         errorMsg,
         item.photo_id,
         clusterId,
       )
       .run();
 
-    const outcome =
-      onedriveStatus === "failed" || gphotosStatus === "failed" ? "error" : "ok";
-    const detail = `OneDrive:${onedriveStatus} / GooglePhotos:${gphotosStatus}${errorMsg ? ` (${errorMsg})` : ""}`;
+    const outcome = itemFailed ? "error" : "ok";
+    const detail = isOneDriveSource && isGPhotosTarget
+      ? `OneDrive:${onedriveStatus} / GooglePhotos:${gphotosStatus}${errorMsg ? ` (${errorMsg})` : ""}`
+      : `${existing.source_type}:${sourceStatus} / ${existing.target_provider}:${targetStatus}${errorMsg ? ` (${errorMsg})` : ""}`;
 
     await db
       .prepare(

@@ -9,6 +9,7 @@ import {
   listLogs,
   recordClusterResult,
   upsertClusterFromProcessor,
+  VALID_SOURCE_TYPES,
 } from "./db.js";
 
 const SCAN_REQUEST_KEY = "_control/scan-request.json";
@@ -69,7 +70,15 @@ export async function handleRequest(request, env) {
     }
 
     if (url.pathname === "/api/processor/approved" && method === "GET") {
-      const clusters = await getApprovedClustersForProcessor(env.DB);
+      const sourceType = url.searchParams.get("source_type");
+      const deviceId = url.searchParams.get("device_id");
+      if (sourceType && !VALID_SOURCE_TYPES.has(sourceType.trim())) {
+        return Response.json({ error: `Invalid source_type: ${sourceType}` }, { status: 400 });
+      }
+      const clusters = await getApprovedClustersForProcessor(env.DB, {
+        sourceType: sourceType || undefined,
+        deviceId: deviceId || undefined,
+      });
       return Response.json({ clusters });
     }
 
