@@ -81,3 +81,29 @@ class WorkerClient:
 
     def clear_scan_request(self) -> dict[str, Any]:
         return self._request("DELETE", "/api/processor/scan-request")
+
+    def download_state_db(self) -> bytes | None:
+        url = f"{self.base_url}/api/processor/state-db"
+        headers = {
+            "Authorization": f"Bearer {self.processor_token}",
+            "User-Agent": "PhotoCull-Processor/1.0",
+        }
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise WorkerClientError(
+                f"Worker GET /api/processor/state-db failed ({exc.code}): {detail}"
+            ) from exc
+
+    def upload_state_db(self, sqlite_bytes: bytes) -> dict[str, Any]:
+        return self._request(
+            "PUT",
+            "/api/processor/state-db",
+            data=sqlite_bytes,
+            content_type="application/x-sqlite3",
+        )

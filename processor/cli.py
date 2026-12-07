@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -59,9 +60,17 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Maximum clusters to submit per scan run (0 = unlimited; overrides SCAN_MAX_CLUSTERS)",
     )
+    parser.add_argument(
+        "--remote-state",
+        action="store_true",
+        help="Sync local SQLite state DB with Worker R2 before and after scan/execute",
+    )
     args = parser.parse_args(argv)
 
     cfg = Config.from_env(args.env_file)
+    use_remote_state = args.remote_state or (
+        os.getenv("REMOTE_STATE_SYNC", "").strip().lower() in {"1", "true", "yes", "on"}
+    )
 
     if args.command == "auth-onedrive":
         refresh_token = run_onedrive_device_auth(
@@ -92,20 +101,37 @@ def main(argv: list[str] | None = None) -> int:
             print(f"GOOGLE_REFRESH_TOKEN={refresh_token}")
         return 0
 
+    worker: WorkerClient | None = None
+    if args.command != "status":
+        worker = WorkerClient(cfg.worker_base_url, cfg.processor_token)
+
+    remote_existed = False
+    if use_remote_state and worker is not None:
+        remote_bytes = worker.download_state_db()
+        if remote_bytes:
+            remote_existed = True
+            cfg.local_state_db.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = cfg.local_state_db.with_suffix(".sqlite3.tmp")
+            tmp_path.write_bytes(remote_bytes)
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, cfg.local_state_db)
+
     state_db = StateDB(cfg.local_state_db)
+    should_upload_state = False
+    exit_code = 0
 
     try:
         if args.command == "status":
             print(json.dumps(state_db.summary_counts(), ensure_ascii=False, indent=2))
             return 0
 
+        assert worker is not None
         onedrive = OneDriveClient(
             client_id=cfg.ms_client_id,
             refresh_token=cfg.ms_refresh_token,
             tenant=cfg.ms_tenant,
             client_secret=cfg.ms_client_secret,
         )
-        worker = WorkerClient(cfg.worker_base_url, cfg.processor_token)
 
         if args.command == "scan":
             summary = scan_and_submit(
@@ -117,26 +143,37 @@ def main(argv: list[str] | None = None) -> int:
                 max_items=args.max_items,
                 max_clusters=args.max_clusters,
             )
+            should_upload_state = True
             print(json.dumps(summary, ensure_ascii=False, indent=2))
-            return 0
+            exit_code = 0
+        else:
+            gphotos = None
+            if cfg.gphotos_enabled and cfg.google_client_id and cfg.google_refresh_token:
+                gphotos = GooglePhotosClient(
+                    client_id=cfg.google_client_id,
+                    client_secret=cfg.google_client_secret,
+                    refresh_token=cfg.google_refresh_token,
+                )
 
-        gphotos = None
-        if cfg.gphotos_enabled and cfg.google_client_id and cfg.google_refresh_token:
-            gphotos = GooglePhotosClient(
-                client_id=cfg.google_client_id,
-                client_secret=cfg.google_client_secret,
-                refresh_token=cfg.google_refresh_token,
+            summary = execute_approved(cfg, state_db, onedrive, gphotos, worker)
+            scan_req = worker.fetch_scan_request()
+            if scan_req.get("requested"):
+                worker.clear_scan_request()
+                summary["on_demand_scan"] = scan_and_submit(cfg, state_db, onedrive, worker)
+            should_upload_state = (
+                summary.get("processed_clusters", 0) > 0
+                or "on_demand_scan" in summary
+                or not remote_existed
             )
-
-        summary = execute_approved(cfg, state_db, onedrive, gphotos, worker)
-        scan_req = worker.fetch_scan_request()
-        if scan_req.get("requested"):
-            worker.clear_scan_request()
-            summary["on_demand_scan"] = scan_and_submit(cfg, state_db, onedrive, worker)
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-        return 1 if summary.get("failed_count", 0) > 0 else 0
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            exit_code = 1 if summary.get("failed_count", 0) > 0 else 0
     finally:
         state_db.close()
+
+    if use_remote_state and should_upload_state and worker is not None and cfg.local_state_db.is_file():
+        worker.upload_state_db(cfg.local_state_db.read_bytes())
+
+    return exit_code
 
 
 if __name__ == "__main__":
