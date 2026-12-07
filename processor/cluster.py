@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -63,15 +64,66 @@ def hamming_distance(hash_a: int, hash_b: int) -> int:
     return (hash_a ^ hash_b).bit_count()
 
 
+def compute_color_hist(raw_bytes: bytes, bins_per_channel: int = 16) -> tuple[float, ...]:
+    """Compute an L2-normalized coarse RGB color histogram for handheld burst matching."""
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        rgb = ImageOps.exif_transpose(img).convert("RGB").resize((64, 64), Image.Resampling.LANCZOS)
+        hist = rgb.histogram()
+
+    stride = 256 // bins_per_channel
+    vec: list[float] = []
+    for ch in range(3):
+        base = ch * 256
+        for b in range(bins_per_channel):
+            start = base + b * stride
+            vec.append(float(sum(hist[start : start + stride])))
+
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return tuple(v / norm for v in vec)
+
+
+def histogram_cosine_similarity(hist_a: tuple[float, ...] | list[float], hist_b: tuple[float, ...] | list[float]) -> float:
+    if not hist_a or not hist_b or len(hist_a) != len(hist_b):
+        return 0.0
+    return sum(a * b for a, b in zip(hist_a, hist_b))
+
+
+def _is_visually_similar(
+    item_hash: int,
+    item_hist: tuple[float, ...] | list[float] | None,
+    member_hash: int,
+    member_hist: tuple[float, ...] | list[float] | None,
+    *,
+    max_hamming: int,
+    min_hist_similarity: float,
+    max_hist_hamming: int,
+) -> bool:
+    dist = hamming_distance(item_hash, member_hash)
+    if dist <= max_hamming:
+        return True
+    if (
+        item_hist
+        and member_hist
+        and dist <= max(max_hamming, max_hist_hamming)
+        and histogram_cosine_similarity(item_hist, member_hist) >= min_hist_similarity
+    ):
+        return True
+    return False
+
+
 def cluster_photos(
     items: list[dict[str, Any]],
     window_seconds: int = 90,
     max_hamming: int = 12,
+    min_hist_similarity: float = 0.84,
+    max_hist_hamming: int = 32,
 ) -> list[list[dict[str, Any]]]:
     """
-    Group photos taken within `window_seconds` and visually similar (`<= max_hamming`)
-    into burst clusters, preserving chronological order.
-    Each item must contain `taken_at` (ISO string) and `dhash` (int or hex str).
+    Group photos taken within `window_seconds` and visually similar (either close dHash
+    `<= max_hamming` or matching coarse RGB histogram `>= min_hist_similarity` with bounded
+    dHash distance) into burst clusters, preserving chronological order.
+    Each item must contain `taken_at` (ISO string) and `dhash` (int or hex str), and may
+    optionally contain `color_hist`.
     """
     if not items:
         return []
@@ -89,6 +141,7 @@ def cluster_photos(
     for item in sorted_items:
         item_ts = _parse_iso_timestamp(item.get("taken_at"))
         item_hash = _dhash_int(item)
+        item_hist = item.get("color_hist")
         placed = False
 
         # Check recent open clusters whose latest photo is within the time window.
@@ -96,7 +149,18 @@ def cluster_photos(
             last_ts = _parse_iso_timestamp(cluster[-1].get("taken_at"))
             if abs(item_ts - last_ts) > window_seconds:
                 break
-            if any(hamming_distance(item_hash, _dhash_int(m)) <= max_hamming for m in cluster):
+            if any(
+                _is_visually_similar(
+                    item_hash,
+                    item_hist,
+                    _dhash_int(m),
+                    m.get("color_hist"),
+                    max_hamming=max_hamming,
+                    min_hist_similarity=min_hist_similarity,
+                    max_hist_hamming=max_hist_hamming,
+                )
+                for m in cluster
+            ):
                 cluster.append(item)
                 placed = True
                 break

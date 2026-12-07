@@ -63,8 +63,9 @@ class WorkerClient:
     def submit_cluster(self, cluster_payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/api/processor/clusters", json_body=cluster_payload)
 
-    def fetch_approved_clusters(self) -> list[dict[str, Any]]:
-        resp = self._request("GET", "/api/processor/approved")
+    def fetch_approved_clusters(self, source_type: str = "onedrive") -> list[dict[str, Any]]:
+        query = f"?{urllib.parse.urlencode({'source_type': source_type})}" if source_type else ""
+        resp = self._request("GET", f"/api/processor/approved{query}")
         return list(resp.get("clusters", []))
 
     def report_cluster_result(self, cluster_id: str, result_payload: dict[str, Any]) -> dict[str, Any]:

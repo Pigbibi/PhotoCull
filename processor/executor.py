@@ -8,6 +8,7 @@ from typing import Any
 from processor.ai_cull import cull_cluster
 from processor.cluster import (
     cluster_photos,
+    compute_color_hist,
     compute_dhash,
     extract_taken_at,
     make_contact_sheet,
@@ -91,7 +92,12 @@ def scan_and_submit(
 
     for item in remote_items:
         existing = state_db.get_scanned_item(item["id"])
-        if existing and existing.get("status") in {"submitted", "approved", "completed"}:
+        if existing and existing.get("status") in {
+            "submitted",
+            "approved",
+            "completed",
+            "skipped_singleton",
+        }:
             skipped_existing += 1
             continue
 
@@ -117,6 +123,7 @@ def scan_and_submit(
         raw_preview_source = onedrive.download_preview_or_content(item["id"])
         taken_at = extract_taken_at(raw_preview_source, fallback_iso=item.get("created_dt"))
         dhash_val = compute_dhash(raw_preview_source)
+        color_hist = compute_color_hist(raw_preview_source)
         preview_jpeg = make_preview_jpeg(raw_preview_source)
         # A small thumbnail outlives the review preview, so a finished run's
         # contact sheet still shows each frame (about 5 KB per photo).
@@ -144,6 +151,7 @@ def scan_and_submit(
                 "sha256": item.get("sha256", ""),
                 "taken_at": taken_at,
                 "dhash": dhash_val,
+                "color_hist": color_hist,
                 "preview_jpeg": preview_jpeg,
                 "thumb_jpeg": thumb_jpeg,
             }
@@ -158,9 +166,18 @@ def scan_and_submit(
     submitted_clusters = 0
     submitted_photos = 0
     deferred_clusters = 0
+    skipped_singletons = 0
+    singleton_settle_cutoff = ref_now - timedelta(seconds=max(cfg.burst_window_seconds * 2, 300))
+    boundary_oldest_id = candidates[-1]["id"] if deferred_items > 0 and candidates else None
 
     for group in clusters:
         if len(group) == 1 and not cfg.include_singletons:
+            solo = group[0]
+            solo_dt = _parse_remote_dt(solo.get("taken_at"))
+            # Mark settled non-boundary singletons so max_items batches do not livelock on them.
+            if solo["id"] != boundary_oldest_id and (solo_dt is None or solo_dt <= singleton_settle_cutoff):
+                state_db.mark_item_status(solo["id"], "skipped_singleton")
+                skipped_singletons += 1
             continue
 
         if eff_max_clusters > 0 and submitted_clusters >= eff_max_clusters:
@@ -242,6 +259,7 @@ def scan_and_submit(
         "scanned_remote": len(remote_items),
         "skipped_existing": skipped_existing,
         "skipped_old": skipped_old,
+        "skipped_singletons": skipped_singletons,
         "deferred_items": deferred_items,
         "deferred_clusters": deferred_clusters,
         "submitted_clusters": submitted_clusters,
