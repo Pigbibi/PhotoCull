@@ -2,15 +2,30 @@ const MAX_COUNT = 24;
 const MAX_TARGET = 9;
 const MAX_BASE64_LENGTH = 4_200_000; // ~3 MiB JPEG
 const VALID_STYLES = new Set(["casual", "poetic", "witty", "minimal"]);
+const VALID_LANGUAGES = new Set(["zh", "zh-tw", "en", "ja", "bilingual"]);
 
 const STYLE_GUIDANCE = {
-  casual: "松弛日常、像真人随手分享生活，口语自然、不端着、不堆砌鸡汤词",
-  poetic: "文艺电影感、细腻克制，有画面与情绪留白，不要浮夸辞藻",
-  witty: "轻幽默带一点生活梗或小吐槽，轻松好玩，不尬不油腻",
-  minimal: "极简高级，每条控制在 15 字以内的短句，干净利落",
+  casual: "relaxed, natural, everyday tone like a real person sharing a moment — never stiff or overly dramatic",
+  poetic: "cinematic, restrained, evocative imagery with breathing room — avoid purple prose or clichés",
+  witty: "light humor or playful everyday observation — clever and effortless, never cringey",
+  minimal: "ultra-clean and concise — each caption under 15 Chinese/Japanese chars or under 10 English words",
 };
 
-export function fallbackMomentsResult(count, targetCount, themeHint = "", reason = "") {
+const LANGUAGE_GUIDANCE = {
+  zh: "全部使用自然地道的简体中文（禁止“简直是”“大片”“治愈系”“记录美好生活”等 AI 套话）",
+  "zh-tw": "全部使用自然道地的繁體中文（台灣/香港日常口吻，避免生硬翻譯腔與 AI 套話）",
+  en: "Write strictly in natural, idiomatic English (like a real person on Instagram/Moments; no cheesy AI phrases like 'memories made', 'breathtaking masterpiece', or hashtag spam)",
+  ja: "すべて自然な日本語で書くこと（SNSで本人がつぶやくような自然な表現、大げさな翻訳調やAI定型句は禁止）",
+  bilingual: "每条文案写成「自然简体中文 + 换行 + 一句简短地道英文」（中英意境呼应而非逐字直译，无套话）",
+};
+
+export function fallbackMomentsResult(
+  count,
+  targetCount,
+  themeHint = "",
+  reason = "",
+  language = "zh",
+) {
   const safeTarget = Math.max(1, Math.min(MAX_TARGET, Math.min(count, targetCount)));
   const selected = [];
   if (safeTarget === count) {
@@ -33,39 +48,87 @@ export function fallbackMomentsResult(count, targetCount, themeHint = "", reason
     }
   }
 
-  const hint = themeHint ? `${themeHint}，` : "";
+  const hint = themeHint ? themeHint.trim() : "";
+  const captionsByLang = {
+    zh: [
+      `${hint ? `${hint}，` : ""}挑了几张最近最喜欢的瞬间存个档。`,
+      `${hint ? `${hint}，` : ""}好天气和好光线，都留在相册里了。`,
+      hint ? `${hint} · 今日切片` : "今日切片，慢慢翻看。",
+    ],
+    "zh-tw": [
+      `${hint ? `${hint}，` : ""}挑了幾張最近最喜歡的瞬間存個檔。`,
+      `${hint ? `${hint}，` : ""}好天氣和好光線，都留在相簿裡了。`,
+      hint ? `${hint} · 今日切片` : "今日切片，慢慢翻看。",
+    ],
+    en: [
+      hint ? `${hint} — kept the frames I liked most.` : "Kept a few favorite frames from lately.",
+      hint ? `Good light around ${hint}.` : "Good light, quiet moments.",
+      hint ? `${hint}, in frames.` : "Small moments worth keeping.",
+    ],
+    ja: [
+      hint ? `${hint}、お気に入りのカットだけ残してみた。` : "最近のお気に入りカットをまとめて。",
+      hint ? `${hint}のいい光と空気感。` : "いい光と静かな時間。",
+      hint ? `${hint}の記録。` : "今日の切り取り。",
+    ],
+    bilingual: [
+      `${hint ? `${hint}，` : ""}留住最喜欢的几帧。\nKeeping the frames I liked most.`,
+      `${hint ? `${hint}的` : ""}好光线与松弛时刻。\nGood light, unhurried moments.`,
+      `${hint || "今日切片"}。\nLittle frames of the day.`,
+    ],
+  };
+
+  const defaultReasonByLang = {
+    zh: "AI 暂不可用，已按时间均匀挑出候选图供微调。",
+    "zh-tw": "AI 暫時無法使用，已按時間均勻挑出候選圖供微調。",
+    en: "AI unavailable; selected evenly spaced frames for manual review.",
+    ja: "AI利用不可のため、時間順にバランスよく候補を選びました。",
+    bilingual: "AI 暂不可用，已均匀挑出候选图。 / AI unavailable; evenly spaced picks.",
+  };
+
+  const lang = VALID_LANGUAGES.has(language) ? language : "zh";
   return {
     selected_indices: selected,
-    captions: [
-      `${hint}挑了几张最近喜欢的瞬间，拼成九宫格存个档。`,
-      `${hint}好天气和好心情，都留在相册里了。`,
-      themeHint ? `${themeHint} · 今日切片` : "今日切片，慢慢翻看。",
-    ],
-    layout_tip: reason || "AI 暂不可用，已按时间均匀挑出候选图供微调。",
+    best_index: selected[0],
+    photo_reasons: {},
+    captions: captionsByLang[lang],
+    layout_tip: reason || defaultReasonByLang[lang],
+    language: lang,
     is_fallback: true,
   };
 }
 
-export function buildMomentsPrompt({ count, targetCount, style, themeHint }) {
+export function buildMomentsPrompt({ count, targetCount, style, language, themeHint }) {
   const styleDesc = STYLE_GUIDANCE[style] || STYLE_GUIDANCE.casual;
-  const hintLine = themeHint ? `用户补充的场景/关键词：「${themeHint}」。\n` : "";
+  const langDesc = LANGUAGE_GUIDANCE[language] || LANGUAGE_GUIDANCE.zh;
+  const hintLine = themeHint ? `User context/keywords: "${themeHint}".\n` : "";
+  const gridHint =
+    targetCount === 9
+      ? "Order them for a 3x3 Moments grid (strong opener at #1, hero BEST photo centered at #5, balanced colors and wide/medium/close-up pacing)."
+      : targetCount === 1
+        ? "Pick the single strongest, sharpest, best-composed photo overall."
+        : `Order the ${targetCount} selected photos with strong visual flow and zero near-duplicates.`;
+
   return (
-    `这是一张包含 ${count} 张候选照片的拼图，每张图左上角标注了编号 #1 到 #${count}。\n` +
+    `This is a numbered contact sheet of ${count} candidate photos labeled #1 through #${count} in the top-left corner.\n` +
     hintLine +
-    `请帮用户发一条高质量微信朋友圈：\n` +
-    `1. 从 #1 到 #${count} 中精选出视觉最丰富、不重复、构图和光线最好的 ${targetCount} 张照片（编号不可重复），并按最适合九宫格展示的顺序排列` +
-    (targetCount === 9 ? "（第 1 张抓眼球，第 5 张居中放 C 位主图，整体色调与景别交替平衡）。\n" : "。\n") +
-    `2. 结合画面内容写 3 条可直接复制发送的中文朋友圈文案（风格要求：${styleDesc}）。禁止出现“简直是”“大片”“治愈系”“记录美好生活”等 AI 套话。\n` +
-    "3. 用一句话（30字以内）说明选图和排版思路（layout_tip）。\n" +
-    "严格返回合法 JSON，不要输出任何额外解释：\n" +
-    '{"selected_indices":[1,4,2,7,5,9,3,8,6],"captions":["文案1","文案2","文案3"],"layout_tip":"远景开篇，第5张人像居中，冷暖色调错落"}'
+    `Act as a demanding photo editor and social copywriter:\n` +
+    `1. Strictly evaluate every photo on technical sharpness/focus, lighting & color harmony, composition, subject timing/expression, and lack of clutter. Pick the BEST ${targetCount} distinct photos (no duplicates or blurry/awkward shots). ${gridHint}\n` +
+    `2. Identify the single highest-quality hero shot as best_index (must be one of selected_indices).\n` +
+    `3. Give a brief highlight note (<= 15 words/chars) for each selected photo in photo_reasons (keyed by string index e.g. "5").\n` +
+    `4. Write 3 ready-to-post social captions based on what is actually visible in the chosen photos.\n` +
+    `   - Language requirement: ${langDesc}\n` +
+    `   - Tone/style requirement: ${styleDesc}\n` +
+    `5. Provide a concise 1-sentence layout_tip in the same language.\n` +
+    "Return strictly valid JSON with no extra text:\n" +
+    '{"selected_indices":[1,4,2,7,5,9,3,8,6],"best_index":5,"photo_reasons":{"5":"光线柔和主体最清晰"},"captions":["...","...","..."],"layout_tip":"..."}'
   );
 }
 
-export function parseMomentsResponse(rawText, count, targetCount, themeHint = "") {
+export function parseMomentsResponse(rawText, count, targetCount, themeHint = "", language = "zh") {
+  const lang = VALID_LANGUAGES.has(language) ? language : "zh";
   const safeTarget = Math.max(1, Math.min(MAX_TARGET, Math.min(count, targetCount)));
   if (typeof rawText !== "string" || !rawText.trim()) {
-    return fallbackMomentsResult(count, safeTarget, themeHint);
+    return fallbackMomentsResult(count, safeTarget, themeHint, "", lang);
   }
 
   let cleaned = rawText.trim();
@@ -78,11 +141,11 @@ export function parseMomentsResponse(rawText, count, targetCount, themeHint = ""
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    return fallbackMomentsResult(count, safeTarget, themeHint);
+    return fallbackMomentsResult(count, safeTarget, themeHint, "", lang);
   }
 
   if (!parsed || typeof parsed !== "object") {
-    return fallbackMomentsResult(count, safeTarget, themeHint);
+    return fallbackMomentsResult(count, safeTarget, themeHint, "", lang);
   }
 
   const selected = [];
@@ -98,13 +161,31 @@ export function parseMomentsResponse(rawText, count, targetCount, themeHint = ""
   }
 
   if (selected.length === 0) {
-    return fallbackMomentsResult(count, safeTarget, themeHint);
+    return fallbackMomentsResult(count, safeTarget, themeHint, "", lang);
   }
 
   for (let i = 1; i <= count && selected.length < safeTarget; i += 1) {
     if (!seen.has(i)) {
       seen.add(i);
       selected.push(i);
+    }
+  }
+
+  const rawBest = Number.parseInt(String(parsed.best_index), 10);
+  const bestIndex =
+    Number.isFinite(rawBest) && selected.includes(rawBest)
+      ? rawBest
+      : selected.length === 9
+        ? selected[4]
+        : selected[0];
+
+  const photoReasons = {};
+  if (parsed.photo_reasons && typeof parsed.photo_reasons === "object" && !Array.isArray(parsed.photo_reasons)) {
+    for (const idx of selected) {
+      const val = parsed.photo_reasons[String(idx)];
+      if (typeof val === "string" && val.trim()) {
+        photoReasons[String(idx)] = val.trim().slice(0, 60);
+      }
     }
   }
 
@@ -118,17 +199,20 @@ export function parseMomentsResponse(rawText, count, targetCount, themeHint = ""
   const finalCaptions =
     captions.length > 0
       ? captions
-      : fallbackMomentsResult(count, safeTarget, themeHint).captions;
+      : fallbackMomentsResult(count, safeTarget, themeHint, "", lang).captions;
 
   const layoutTip =
     typeof parsed.layout_tip === "string" && parsed.layout_tip.trim()
-      ? parsed.layout_tip.trim().slice(0, 120)
-      : "已按视觉节奏和画面多样性完成九宫格排布";
+      ? parsed.layout_tip.trim().slice(0, 140)
+      : "已按画质、光线与多样性挑出最佳照片";
 
   return {
     selected_indices: selected,
+    best_index: bestIndex,
+    photo_reasons: photoReasons,
     captions: finalCaptions,
     layout_tip: layoutTip,
+    language: lang,
     is_fallback: false,
   };
 }
@@ -159,6 +243,9 @@ export function validateMomentsRequest(body) {
   const rawStyle = typeof body.style === "string" ? body.style.trim().toLowerCase() : "casual";
   const style = VALID_STYLES.has(rawStyle) ? rawStyle : "casual";
 
+  const rawLang = typeof body.language === "string" ? body.language.trim().toLowerCase() : "zh";
+  const language = VALID_LANGUAGES.has(rawLang) ? rawLang : "zh";
+
   const themeHint =
     typeof body.theme_hint === "string" ? body.theme_hint.trim().slice(0, 120) : "";
 
@@ -167,12 +254,13 @@ export function validateMomentsRequest(body) {
     targetCount,
     contactSheetBase64: b64,
     style,
+    language,
     themeHint,
   };
 }
 
 export async function generateMomentsWithAi(
-  { count, targetCount, contactSheetBase64, style, themeHint },
+  { count, targetCount, contactSheetBase64, style, language, themeHint },
   env,
   fetchImpl = fetch,
 ) {
@@ -182,14 +270,15 @@ export async function generateMomentsWithAi(
       count,
       targetCount,
       themeHint,
-      "云端未配置 AI_API_KEY，已生成默认九宫格供手动微调",
+      "云端未配置 AI_API_KEY，已生成默认精选供手动微调",
+      language,
     );
   }
 
   const provider = String(env?.AI_PROVIDER || "gemini").trim().toLowerCase();
   const model = String(env?.AI_MODEL || "gemini-flash-latest").trim();
   const baseUrl = String(env?.AI_BASE_URL || "").trim().replace(/\/+$/, "");
-  const prompt = buildMomentsPrompt({ count, targetCount, style, themeHint });
+  const prompt = buildMomentsPrompt({ count, targetCount, style, language, themeHint });
 
   try {
     if (provider === "gemini") {
@@ -211,11 +300,11 @@ export async function generateMomentsWithAi(
         }),
       });
       if (!resp.ok) {
-        return fallbackMomentsResult(count, targetCount, themeHint);
+        return fallbackMomentsResult(count, targetCount, themeHint, "", language);
       }
       const data = await resp.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      return parseMomentsResponse(text, count, targetCount, themeHint);
+      return parseMomentsResponse(text, count, targetCount, themeHint, language);
     }
 
     const root = baseUrl || "https://api.openai.com/v1";
@@ -243,12 +332,12 @@ export async function generateMomentsWithAi(
       }),
     });
     if (!resp.ok) {
-      return fallbackMomentsResult(count, targetCount, themeHint);
+      return fallbackMomentsResult(count, targetCount, themeHint, "", language);
     }
     const data = await resp.json();
     const text = data?.choices?.[0]?.message?.content || "";
-    return parseMomentsResponse(text, count, targetCount, themeHint);
+    return parseMomentsResponse(text, count, targetCount, themeHint, language);
   } catch {
-    return fallbackMomentsResult(count, targetCount, themeHint);
+    return fallbackMomentsResult(count, targetCount, themeHint, "", language);
   }
 }

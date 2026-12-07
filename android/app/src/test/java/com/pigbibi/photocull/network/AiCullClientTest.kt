@@ -1,6 +1,7 @@
 package com.pigbibi.photocull.network
 
 import com.pigbibi.photocull.model.CullAction
+import com.pigbibi.photocull.model.MomentsLanguage
 import com.pigbibi.photocull.model.MomentsStyle
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -64,7 +65,7 @@ class AiCullClientTest {
     }
 
     @Test
-    fun generateMomentsParsesNineGridAndCaptionsAndDeduplicates() {
+    fun generateMomentsParsesBestIndexReasonsAndMultilingualCaptions() {
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -72,11 +73,17 @@ class AiCullClientTest {
                     """
                     {
                       "selected_indices": [10, 2, 10, 99, 5, 1, 7, 3, 8, 4, 6],
+                      "best_index": 5,
+                      "photo_reasons": {
+                        "5": "Sharpest focus and warm dusk light",
+                        "10": "Clean leading lines"
+                      },
                       "captions": [
-                        "今天风很轻，九张刚刚好。",
-                        "走了两万步，换来一格晚霞。"
+                        "Quiet autumn dusk in Kyoto.",
+                        "Twenty thousand steps, one favorite sunset."
                       ],
-                      "layout_tip": "第5张主图居中，四周景别错落",
+                      "layout_tip": "Hero sunset centered at #5.",
+                      "language": "en",
                       "is_fallback": false
                     }
                     """.trimIndent(),
@@ -89,7 +96,8 @@ class AiCullClientTest {
             count = 12,
             targetCount = 9,
             style = MomentsStyle.POETIC,
-            themeHint = "京都红叶",
+            language = MomentsLanguage.EN,
+            themeHint = "Kyoto autumn",
         )
         val recorded = server.takeRequest()
         val reqBody = recorded.body.readUtf8()
@@ -97,27 +105,34 @@ class AiCullClientTest {
         assertEquals("/api/processor/ai-moments", recorded.path)
         assertEquals("Bearer secret-tok", recorded.getHeader("Authorization"))
         assertTrue(reqBody.contains("\"style\":\"poetic\""))
-        assertTrue(reqBody.contains("\"theme_hint\":\"京都红叶\""))
+        assertTrue(reqBody.contains("\"language\":\"en\""))
+        assertTrue(reqBody.contains("\"theme_hint\":\"Kyoto autumn\""))
         assertFalse(res.isFallback)
+        assertEquals(MomentsLanguage.EN, res.language)
+        assertEquals(5, res.bestIndex)
+        assertEquals("Sharpest focus and warm dusk light", res.photoReasons[5])
         assertEquals(listOf(10, 2, 5, 1, 7, 3, 8, 4, 6), res.selectedIndices)
         assertEquals(2, res.captions.size)
-        assertEquals("第5张主图居中，四周景别错落", res.layoutTip)
+        assertEquals("Hero sunset centered at #5.", res.layoutTip)
     }
 
     @Test
-    fun generateMomentsFallsBackSafelyOnUpstreamError() {
+    fun generateMomentsFallsBackWithRequestedLanguageOnUpstreamError() {
         server.enqueue(MockResponse().setResponseCode(502).setBody("bad gateway"))
         val client = AiCullClient(server.url("/").toString(), "secret-tok")
         val res = client.generateMoments(
             contactSheetBase64 = "AAAA",
             count = 12,
-            targetCount = 9,
-            themeHint = "海边日落",
+            targetCount = 4,
+            language = MomentsLanguage.JA,
+            themeHint = "京都",
         )
 
         assertTrue(res.isFallback)
-        assertEquals(9, res.selectedIndices.size)
-        assertEquals(9, res.selectedIndices.toSet().size)
-        assertTrue(res.captions.isNotEmpty())
+        assertEquals(MomentsLanguage.JA, res.language)
+        assertEquals(4, res.selectedIndices.size)
+        assertEquals(4, res.selectedIndices.toSet().size)
+        assertTrue(res.bestIndex in res.selectedIndices)
+        assertTrue(res.captions.first().contains("京都"))
     }
 }
