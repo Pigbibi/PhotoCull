@@ -366,15 +366,13 @@ export async function upsertClusterFromProcessor(db, payload) {
 export async function getApprovedClustersForProcessor(db, { sourceType, deviceId } = {}) {
   const safeSource = typeof sourceType === "string" && sourceType.trim() ? sourceType.trim() : null;
   const safeDevice = typeof deviceId === "string" && deviceId.trim() ? deviceId.trim() : null;
-  if (!safeSource && !safeDevice) {
-    return listClusters(db, "approved");
-  }
+  const effectiveSource = safeSource || (!safeDevice ? "onedrive" : null);
 
   const clauses = ["status = 'approved'"];
   const binds = [];
-  if (safeSource) {
+  if (effectiveSource) {
     clauses.push("source_type = ?");
-    binds.push(safeSource);
+    binds.push(effectiveSource);
   }
   if (safeDevice) {
     clauses.push("source_device_id = ?");
