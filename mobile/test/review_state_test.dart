@@ -157,15 +157,15 @@ void main() {
 
     // Simulate one preview failing -> Retry button surfaces.
     failCallbacks["p2"]!.call();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text("Retry"), findsOneWidget);
     await tester.tap(find.text("Retry"));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // Load both previews -> Confirm button enables and calls approve API.
     loadCallbacks["p1"]!.call();
     loadCallbacks["p2"]!.call();
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(tester.widget<FilledButton>(confirmFinder).onPressed, isNotNull);
     await tester.tap(confirmFinder);
