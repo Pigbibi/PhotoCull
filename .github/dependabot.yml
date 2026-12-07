@@ -10,16 +10,6 @@ updates:
           - minor
           - patch
 
-  - package-ecosystem: pip
-    directory: /processor
-    schedule:
-      interval: weekly
-    groups:
-      pip-minor-and-patch:
-        update-types:
-          - minor
-          - patch
-
   - package-ecosystem: github-actions
     directory: /
     schedule:

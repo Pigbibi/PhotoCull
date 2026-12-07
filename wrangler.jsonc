@@ -33,4 +33,5 @@
   // - GITHUB_CLIENT_SECRET
   // - SESSION_SECRET
   // - PROCESSOR_TOKEN
+  // - AI_API_KEY (Cloudflare 侧调 Gemini 选片，密钥不进入手机 APK)
 }

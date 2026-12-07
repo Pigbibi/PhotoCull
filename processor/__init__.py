@@ -1,1 +1,0 @@
-"""PhotoCull Ubuntu background processor."""

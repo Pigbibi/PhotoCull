@@ -1,3 +1,4 @@
+import { cullBurstWithAi, validateCullRequest } from "./ai-cull.js";
 import { getSession, handleAuthRoute, isProcessorAuthorized } from "./auth.js";
 import {
   approveAllRecommended,
@@ -13,23 +14,6 @@ import {
 } from "./db.js";
 
 const SCAN_REQUEST_KEY = "_control/scan-request.json";
-const STATE_DB_KEY = "_control/state.sqlite3";
-const MAX_STATE_DB_BYTES = 20 * 1024 * 1024;
-const SQLITE_HEADER_BYTES = [
-  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
-  0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
-];
-
-function isValidSqliteBuffer(buf) {
-  if (!buf || buf.byteLength < SQLITE_HEADER_BYTES.length || buf.byteLength > MAX_STATE_DB_BYTES) {
-    return false;
-  }
-  const view = new Uint8Array(buf, 0, SQLITE_HEADER_BYTES.length);
-  for (let i = 0; i < SQLITE_HEADER_BYTES.length; i += 1) {
-    if (view[i] !== SQLITE_HEADER_BYTES[i]) return false;
-  }
-  return true;
-}
 
 function sanitizePreviewKey(rawKey) {
   const decoded = decodeURIComponent(rawKey || "").replace(/^\/+/, "");
@@ -118,32 +102,14 @@ export async function handleRequest(request, env) {
       return Response.json({ ok: true });
     }
 
-    if (url.pathname === "/api/processor/state-db" && method === "GET") {
-      if (!env?.PREVIEWS) {
-        return Response.json({ error: "R2 PREVIEWS binding missing" }, { status: 500 });
+    if (url.pathname === "/api/processor/ai-cull" && method === "POST") {
+      const body = await readJsonBody(request);
+      const validated = validateCullRequest(body);
+      if (validated.error) {
+        return Response.json({ error: validated.error }, { status: 400 });
       }
-      const obj = await env.PREVIEWS.get(STATE_DB_KEY);
-      if (!obj) {
-        return new Response("State DB not found", { status: 404 });
-      }
-      const headers = new Headers();
-      headers.set("Content-Type", "application/x-sqlite3");
-      headers.set("Cache-Control", "no-store");
-      return new Response(obj.body, { status: 200, headers });
-    }
-
-    if (url.pathname === "/api/processor/state-db" && method === "PUT") {
-      if (!env?.PREVIEWS) {
-        return Response.json({ error: "R2 PREVIEWS binding missing" }, { status: 500 });
-      }
-      const body = await request.arrayBuffer();
-      if (!isValidSqliteBuffer(body)) {
-        return Response.json({ error: "Invalid SQLite state DB payload" }, { status: 400 });
-      }
-      await env.PREVIEWS.put(STATE_DB_KEY, body, {
-        httpMetadata: { contentType: "application/x-sqlite3" },
-      });
-      return Response.json({ ok: true, bytes: body.byteLength });
+      const result = await cullBurstWithAi(validated, env, env?.FETCH_IMPL || fetch);
+      return Response.json(result);
     }
 
     const resultMatch = url.pathname.match(/^\/api\/processor\/clusters\/([^/]+)\/result$/);
