@@ -27,7 +27,7 @@ enum TargetProvider {
   static TargetProvider fromWire(String value) {
     return TargetProvider.values.firstWhere(
       (e) => e.wireValue == value,
-      orElse: () => TargetProvider.gphotos,
+      orElse: () => TargetProvider.none,
     );
   }
 }
@@ -190,7 +190,7 @@ class ApprovedClusterTask {
       albumName: (json["album_name"] ?? "").toString(),
       sourceType: SourceType.fromWire((json["source_type"] ?? "onedrive").toString()),
       sourceDeviceId: (json["source_device_id"] ?? "").toString(),
-      targetProvider: TargetProvider.fromWire((json["target_provider"] ?? "gphotos").toString()),
+      targetProvider: TargetProvider.fromWire((json["target_provider"] ?? "none").toString()),
       photos: rawPhotos
           .whereType<Map<String, Object?>>()
           .map(ApprovedPhotoTask.fromJson)

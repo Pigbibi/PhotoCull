@@ -11,8 +11,9 @@ import "package:photocull_mobile/services/scan_pipeline.dart";
 import "package:photocull_mobile/services/worker_api_client.dart";
 
 class _FakePhotoSource implements PhotoSource {
-  _FakePhotoSource(this.assets);
+  _FakePhotoSource(this.assets, {this.originals = const <String, Uint8List>{}});
   final List<LocalPhotoAsset> assets;
+  final Map<String, Uint8List> originals;
 
   @override
   SourceType get sourceType => SourceType.iosPhotos;
@@ -25,7 +26,7 @@ class _FakePhotoSource implements PhotoSource {
       assets;
 
   @override
-  Future<Uint8List?> readOriginalBytes(String assetId) async => null;
+  Future<Uint8List?> readOriginalBytes(String assetId) async => originals[assetId];
 
   @override
   Future<List<String>> moveToSystemTrash(List<String> assetIds) async => assetIds;
@@ -59,18 +60,22 @@ void main() {
     });
 
     final thumb = _sampleJpeg();
+    final original = _sampleJpeg();
     final t0 = DateTime.utc(2026, 12, 1, 12, 0, 0);
     final pipeline = MobileScanPipeline(
-      source: _FakePhotoSource([
-        LocalPhotoAsset(assetId: "asset-1", filename: "IMG_1.HEIC", takenAt: t0, sizeBytes: 100, thumbnailBytes: thumb),
-        LocalPhotoAsset(
-          assetId: "asset-2",
-          filename: "IMG_2.HEIC",
-          takenAt: t0.add(const Duration(seconds: 3)),
-          sizeBytes: 120,
-          thumbnailBytes: thumb,
-        ),
-      ]),
+      source: _FakePhotoSource(
+        [
+          LocalPhotoAsset(assetId: "asset-1", filename: "IMG_1.HEIC", takenAt: t0, sizeBytes: 100, thumbnailBytes: thumb),
+          LocalPhotoAsset(
+            assetId: "asset-2",
+            filename: "IMG_2.HEIC",
+            takenAt: t0.add(const Duration(seconds: 3)),
+            sizeBytes: 120,
+            thumbnailBytes: thumb,
+          ),
+        ],
+        originals: {"asset-1": original, "asset-2": original},
+      ),
       workerClient: WorkerApiClient(
         baseUrl: "https://photocull.example",
         processorToken: "tok",
@@ -84,11 +89,24 @@ void main() {
     expect(summary.formedClusters, 1);
     expect(summary.submittedClusters, 1);
     expect(summary.submittedPhotos, 2);
+    expect(summary.failedClusters, 0);
     expect(uploadedPreviews, 2);
     expect(submittedCluster, isNotNull);
     expect(submittedCluster!["source_type"], "ios_photos");
     expect(submittedCluster!["target_provider"], "onedrive");
     final photos = submittedCluster!["photos"] as List<Object?>;
-    expect((photos.first as Map<String, Object?>)["recommended_action"], "keep");
+    final firstPhoto = photos.first as Map<String, Object?>;
+    expect(firstPhoto["recommended_action"], "keep");
+    expect((firstPhoto["sha256"] as String).length, 64);
+  });
+
+  test("TargetProvider.fromWire fails safe to none on unknown values", () {
+    expect(TargetProvider.fromWire("onedrive"), TargetProvider.onedrive);
+    expect(TargetProvider.fromWire("gphotos"), TargetProvider.gphotos);
+    expect(TargetProvider.fromWire("unknown_cloud"), TargetProvider.none);
+    expect(
+      ApprovedClusterTask.fromJson({"id": "c1", "photos": <Object?>[]}).targetProvider,
+      TargetProvider.none,
+    );
   });
 }
