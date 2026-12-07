@@ -694,3 +694,111 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
     ["keep", "keep"],
   );
 });
+
+test("processor ai-moments endpoint picks 9-grid, generates captions, and falls back safely", async () => {
+  const db = createMockD1();
+  const r2 = createMockR2();
+  const baseEnv = makeEnv(db, r2);
+  const procHeaders = {
+    Authorization: `Bearer ${baseEnv.PROCESSOR_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // Unauthorized rejected
+  const unauth = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-moments", {
+      method: "POST",
+      body: JSON.stringify({ count: 12, contact_sheet_base64: "AAAA" }),
+    }),
+    makeEnv(db, r2),
+  );
+  assert.equal(unauth.status, 401);
+
+  // Invalid target_count rejected
+  const badTarget = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-moments", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({ count: 12, target_count: 15, contact_sheet_base64: "AAAA" }),
+    }),
+    makeEnv(db, r2),
+  );
+  assert.equal(badTarget.status, 400);
+
+  // Valid Gemini JSON parsed, deduplicated, and topped up to target_count
+  const envWithGemini = {
+    ...makeEnv(db, r2),
+    AI_API_KEY: "test-gemini-key",
+    AI_PROVIDER: "gemini",
+    FETCH_IMPL: async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      selected_indices: [12, 3, 12, 99, 5, 1, 8, 2, 7, 10, 4],
+                      captions: [
+                        "京都傍晚的风很轻，刚好看完一整场日落。",
+                        "走了两万步，把喜欢的角落拼成了九宫格。",
+                        "十月尾巴，红叶刚好。",
+                      ],
+                      layout_tip: "第5张红叶放中宫，前后冷暖交替",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  };
+  const okRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-moments", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        count: 12,
+        target_count: 9,
+        contact_sheet_base64: "AAAA",
+        style: "poetic",
+        theme_hint: "京都红叶",
+      }),
+    }),
+    envWithGemini,
+  );
+  assert.equal(okRes.status, 200);
+  const okJson = await okRes.json();
+  assert.equal(okJson.is_fallback, false);
+  assert.deepEqual(okJson.selected_indices, [12, 3, 5, 1, 8, 2, 7, 10, 4]);
+  assert.equal(okJson.captions.length, 3);
+  assert.equal(okJson.layout_tip, "第5张红叶放中宫，前后冷暖交替");
+
+  // Upstream failure returns deterministic evenly spaced fallback without crashing
+  const envFail = {
+    ...envWithGemini,
+    FETCH_IMPL: async () => new Response("error", { status: 502 }),
+  };
+  const failRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-moments", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        count: 12,
+        target_count: 9,
+        contact_sheet_base64: "AAAA",
+        theme_hint: "海边周末",
+      }),
+    }),
+    envFail,
+  );
+  assert.equal(failRes.status, 200);
+  const failJson = await failRes.json();
+  assert.equal(failJson.is_fallback, true);
+  assert.equal(failJson.selected_indices.length, 9);
+  assert.equal(new Set(failJson.selected_indices).size, 9);
+  assert.ok(failJson.captions.length >= 1);
+});

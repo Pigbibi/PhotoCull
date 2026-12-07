@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
@@ -47,12 +48,17 @@ import com.pigbibi.photocull.background.BackgroundScheduler
 import com.pigbibi.photocull.data.AppConfig
 import com.pigbibi.photocull.data.SecureConfigStore
 import com.pigbibi.photocull.data.SyncLedgerDb
+import com.pigbibi.photocull.media.MediaStoreScanner
 import com.pigbibi.photocull.media.SafeTrashHelper
 import com.pigbibi.photocull.model.CullAction
 import com.pigbibi.photocull.model.LedgerStats
+import com.pigbibi.photocull.model.LocalPhoto
 import com.pigbibi.photocull.model.PendingBurstCluster
 import com.pigbibi.photocull.ui.LightTableScreen
+import com.pigbibi.photocull.ui.MomentsScreen
 import com.pigbibi.photocull.ui.SettingsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var configStore: SecureConfigStore
@@ -126,16 +132,22 @@ class MainActivity : ComponentActivity() {
                             )
                             NavigationBarItem(
                                 selected = activeTab == 1,
-                                onClick = {
-                                    activeTab = 1
-                                    refreshFromDb()
-                                },
-                                icon = { Icon(Icons.Outlined.CloudSync, contentDescription = "同步") },
-                                label = { Text("同步状态") },
+                                onClick = { activeTab = 1 },
+                                icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = "朋友圈") },
+                                label = { Text("朋友圈") },
                             )
                             NavigationBarItem(
                                 selected = activeTab == 2,
-                                onClick = { activeTab = 2 },
+                                onClick = {
+                                    activeTab = 2
+                                    refreshFromDb()
+                                },
+                                icon = { Icon(Icons.Outlined.CloudSync, contentDescription = "同步") },
+                                label = { Text("同步") },
+                            )
+                            NavigationBarItem(
+                                selected = activeTab == 3,
+                                onClick = { activeTab = 3 },
                                 icon = { Icon(Icons.Outlined.Settings, contentDescription = "设置") },
                                 label = { Text("设置") },
                             )
@@ -145,7 +157,11 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                         when (activeTab) {
                             0 -> ReviewTabContent()
-                            1 -> SyncOverviewTab()
+                            1 -> MomentsScreen(
+                                config = config,
+                                loadCandidates = { days -> loadMomentsCandidates(days) },
+                            )
+                            2 -> SyncOverviewTab()
                             else -> SettingsScreen(
                                 initialConfig = config,
                                 authController = authController,
@@ -237,6 +253,19 @@ class MainActivity : ComponentActivity() {
         config = configStore.load()
         pendingClusters = ledgerDb.listPendingClusters()
         stats = ledgerDb.readStats(config.syncTarget)
+    }
+
+    private suspend fun loadMomentsCandidates(sinceDays: Int): List<LocalPhoto> = withContext(Dispatchers.IO) {
+        val kept = ledgerDb.listRecentKeptPhotos(sinceDays = sinceDays, limit = 24)
+        if (kept.size >= 24) return@withContext kept
+        val knownIds = kept.map { it.mediaId }.toSet()
+        val extra = MediaStoreScanner.scanRecentImages(
+            resolver = contentResolver,
+            sinceDays = sinceDays,
+            knownMediaIds = knownIds,
+            maxItems = 24 - kept.size,
+        )
+        (kept + extra).sortedByDescending { it.takenAtMs }.take(24)
     }
 
     private fun handleClusterConfirm(

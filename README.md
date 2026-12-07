@@ -7,8 +7,9 @@
   - 通过 `WorkManager` + `ContentUriTriggers` 后台静默监听相册新增照片，结合拍摄时间窗 + dHash + RGB 色彩直方图对连拍聚类。
   - 非连拍单张自动归入待同步队列；连拍拼图发送至云端 Worker 获取 AI 评分并推送本地通知提醒审片。
   - 在原生灯箱页秒开本地原图确认「保留 / 淘汰」后：淘汰废片调用 Android 11+ 官方 `MediaStore.createTrashRequest` 弹系统回收站安全删除，保留精选通过 `ForegroundService`（`dataSync`）后台静默同步至 **OneDrive + Google Photos**。
+  - 内置 **「朋友圈」AI 九宫格与文案生成器**：从近期/精选照片中智能挑出最多 9 张不重复的佳作并按九宫格节奏排布，生成 3 条自然中文文案，一键复制文案并调起系统分享发圈。
 - **云端代理（Cloudflare Worker）**：
-  - 托管 Gemini 多模态视觉评分接口（`POST /api/processor/ai-cull`），`AI_API_KEY` 仅保存在 Cloudflare Worker Secret 中，永不打包进手机 APK。
+  - 托管 Gemini 多模态视觉评分（`POST /api/processor/ai-cull`）与朋友圈九宫格文案接口（`POST /api/processor/ai-moments`），`AI_API_KEY` 仅保存在 Cloudflare Worker Secret 中，永不打包进手机 APK。
 
 ## 架构简图
 
