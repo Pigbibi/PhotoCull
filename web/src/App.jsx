@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   approveAllRecommended,
   approveCluster,
@@ -21,6 +21,12 @@ const LANGS = [["zh-CN", "中文"], ["en", "English"]];
 const DICT = {
   "zh-CN": {
     subtitle: "旅拍连拍精选",
+    skipToMain: "跳到主要内容",
+    cancel: "取消",
+    approveAllTitle: "确认按 AI 建议提交全部待确认组",
+    approveAllConfirm: "全部按 AI 建议确认",
+    shortcutsTitle: "快捷键说明",
+    shortcutsBtn: "快捷键 (?)",
     loading: "正在加载…",
     loginTitle: "PhotoCull",
     loginDesc: "逐组对比连拍照片，保留清晰的照片并淘汰重复的。",
@@ -79,11 +85,13 @@ const DICT = {
     themePrefix: "主题：",
     back: "返回选片",
     albumTarget: "保留的照片存入 Google 相册",
-    keysHint: "← → 切换照片，K 保留，X 淘汰",
+    keysHint: "← → 切换照片，K 保留，X 淘汰，? 快捷键",
     zoomHint: "点击大图选择对比位置",
     confirmSet: "确认本组",
     prevSet: "上一组",
     skipSet: "跳过本组",
+    prevPhoto: "上一张照片",
+    nextPhoto: "下一张照片",
     checkNew: "查看新照片",
     approveAllAsk: "将按 AI 建议确认全部待确认组，包括尚未显示的组。页面上的改动不会生效。是否继续？",
     fmtProgress: (n, total) => `第 ${n} 组，共 ${total} 组`,
@@ -122,6 +130,12 @@ const DICT = {
   },
   en: {
     subtitle: "Burst Culling Lightbox",
+    skipToMain: "Skip to main content",
+    cancel: "Cancel",
+    approveAllTitle: "Confirm all pending sets with AI picks",
+    approveAllConfirm: "Confirm all sets",
+    shortcutsTitle: "Keyboard shortcuts",
+    shortcutsBtn: "Shortcuts (?)",
     loading: "Loading…",
     loginTitle: "PhotoCull",
     loginDesc: "Compare each burst, keep the sharp frames, and reject the repeats.",
@@ -180,11 +194,13 @@ const DICT = {
     themePrefix: "Theme: ",
     back: "Back to review",
     albumTarget: "Save kept photos to Google Photos",
-    keysHint: "← → to switch photos, K to keep, X to reject",
+    keysHint: "← → to switch photos, K to keep, X to reject, ? shortcuts",
     zoomHint: "Click the photo to choose the comparison area",
     confirmSet: "Confirm this set",
     prevSet: "Previous set",
     skipSet: "Skip this set",
+    prevPhoto: "Previous photo",
+    nextPhoto: "Next photo",
     checkNew: "Check for new photos",
     approveAllAsk: "This confirms every pending set with the AI suggestions, including sets not shown yet. Your changes on this page will not apply. Continue?",
     fmtProgress: (n, total) => `Set ${n} of ${total}`,
@@ -328,6 +344,7 @@ export default function App() {
   const [notice, setNotice] = useState(null);
   const [error, setError] = useState(null);
   const [position, setPosition] = useState(0);
+  const approveDialogRef = useRef(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -417,8 +434,12 @@ export default function App() {
     }
   }
 
-  async function handleApproveAll() {
-    if (!window.confirm(t.approveAllAsk)) return;
+  function requestApproveAll() {
+    approveDialogRef.current?.showModal();
+  }
+
+  async function executeApproveAll() {
+    approveDialogRef.current?.close();
     setBusyId("ALL");
     setError(null);
     setNotice(null);
@@ -537,7 +558,7 @@ export default function App() {
   let body;
   if (notFound) {
     body = (
-      <main className="message-page">
+      <main id="main" className="message-page">
         <StateArt kind="not-found" />
         <h1>{t.notFoundTitle}</h1>
         <p>{t.notFoundDesc}</p>
@@ -546,7 +567,7 @@ export default function App() {
     );
   } else if (fullPageError) {
     body = (
-      <main className="message-page" role="alert">
+      <main id="main" className="message-page" role="alert">
         <StateArt kind="error" />
         <h1>{t.loadErrTitle}</h1>
         <p>{t.loadErrDesc}</p>
@@ -554,10 +575,10 @@ export default function App() {
       </main>
     );
   } else if (auth.loading) {
-    body = <main className="message-page"><p>{t.loading}</p></main>;
+    body = <main id="main" className="message-page"><p>{t.loading}</p></main>;
   } else if (!auth.authenticated) {
     body = (
-      <main className="signin">
+      <main id="main" className="signin">
         <section className="signin-copy">
           <h1>{t.loginTitle}</h1>
           <p className="signin-lead">{t.loginDesc}</p>
@@ -571,7 +592,7 @@ export default function App() {
     );
   } else if (tab === "history") {
     body = (
-      <main className="history">
+      <main id="main" className="history">
         <h1>{t.tabHistory}</h1>
         {historyClusters.length > 0 && <ContactSheet t={t} clusters={historyClusters} />}
         {historyClusters.length === 0 && (
@@ -611,7 +632,7 @@ export default function App() {
     );
   } else if (!cluster) {
     body = (
-      <main className="message-page">
+      <main id="main" className="message-page">
         <StateArt kind="done" />
         <h1>{t.doneTitle}</h1>
         <p>{t.emptyPendingDesc}</p>
@@ -633,7 +654,7 @@ export default function App() {
         onDecide={decideCurrent}
         onAlbum={(value) => updateAlbumName(cluster.id, value)}
         onConfirm={() => handleConfirmCluster(cluster)}
-        onApproveAll={handleApproveAll}
+        onApproveAll={requestApproveAll}
         onMove={(step) => setPosition(pendingClusters.indexOf(cluster) + step)}
       />
     );
@@ -641,9 +662,23 @@ export default function App() {
 
   return (
     <div className={reviewing ? "app app-review" : "app"}>
+      <a className="skip-link" href="#main">{t.skipToMain}</a>
       {header}
       {messages}
       {body}
+      <dialog
+        ref={approveDialogRef}
+        className="confirm-dialog"
+        aria-labelledby="approve-all-title"
+        onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+      >
+        <h2 id="approve-all-title">{t.approveAllTitle}</h2>
+        <p>{t.approveAllAsk}</p>
+        <div className="dialog-actions">
+          <button type="button" className="plain-btn" onClick={() => approveDialogRef.current?.close()}>{t.cancel}</button>
+          <button type="button" className="confirm" disabled={busyId !== null} onClick={executeApproveAll}>{t.approveAllConfirm}</button>
+        </div>
+      </dialog>
     </div>
   );
 }
