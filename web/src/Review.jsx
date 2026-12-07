@@ -17,6 +17,7 @@ function Crop({ photo, point, caption, onPan }) {
   const dragging = useRef(false);
   const last = useRef(null);
   const onPointerDown = (e) => {
+    if (e.button !== 0) return;
     dragging.current = true;
     last.current = { x: e.clientX, y: e.clientY };
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -79,7 +80,13 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
 
   useEffect(() => {
     function onKey(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, select, textarea, details")) return;
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.target.closest?.("input, select, textarea, details, dialog") ||
+        document.querySelector("dialog[open]")
+      ) return;
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (step) {
         e.preventDefault();
@@ -88,7 +95,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
       else if (!busy && (e.key === "x" || e.key === "X")) onDecide(current.id, "trash");
       else if (e.key === "?" && typeof helpPopover.current?.togglePopover === "function") {
         e.preventDefault();
-        try { helpPopover.current.togglePopover(); } catch {}
+        helpPopover.current.togglePopover();
       }
     }
     window.addEventListener("keydown", onKey);
@@ -185,7 +192,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
         <div id="photocull-shortcuts" ref={helpPopover} popover="auto" className="shortcut-popover">
           <h3>{t.shortcutsTitle}</h3>
           <dl>
-            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t.prevSet} / {t.skipSet}</dd></div>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t.prevPhoto} / {t.nextPhoto}</dd></div>
             <div><dt><kbd>K</kbd></dt><dd>{t.keep}</dd></div>
             <div><dt><kbd>X</kbd></dt><dd>{t.trash}</dd></div>
             <div><dt><kbd>?</kbd></dt><dd>{t.shortcutsTitle}</dd></div>
