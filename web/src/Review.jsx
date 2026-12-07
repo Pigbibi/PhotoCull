@@ -13,13 +13,39 @@ function Mark({ keep }) {
   );
 }
 
-function Crop({ photo, point, caption }) {
+function Crop({ photo, point, caption, onPan }) {
+  const dragging = useRef(false);
+  const last = useRef(null);
+  const onPointerDown = (e) => {
+    if (e.button !== 0) return;
+    dragging.current = true;
+    last.current = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onPointerMove = (e) => {
+    if (!dragging.current || !last.current || !onPan) return;
+    const dx = e.clientX - last.current.x;
+    const dy = e.clientY - last.current.y;
+    last.current = { x: e.clientX, y: e.clientY };
+    onPan(dx, dy);
+  };
+  const stop = () => {
+    dragging.current = false;
+    last.current = null;
+  };
   return (
     <figure>
-      <div className="crop">
+      <div
+        className="crop"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={stop}
+        onPointerCancel={stop}
+      >
         <img
           src={previewUrl(photo.preview_key)}
           alt=""
+          draggable={false}
           style={{ transformOrigin: `${point.x}% ${point.y}%`, objectPosition: `${point.x}% ${point.y}%` }}
         />
       </div>
@@ -35,6 +61,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
   const [index, setIndex] = useState(() => Math.max(0, photos.findIndex((p) => p.recommended_action === "keep")));
   const [point, setPoint] = useState({ x: 50, y: 50 });
   const strip = useRef(null);
+  const helpPopover = useRef(null);
   const [failed, setFailed] = useState({});
   const [loaded, setLoaded] = useState({});
   const [attempt, setAttempt] = useState(0);
@@ -53,13 +80,23 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
 
   useEffect(() => {
     function onKey(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, select, textarea, details")) return;
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.target.closest?.("input, select, textarea, details, dialog") ||
+        document.querySelector("dialog[open]")
+      ) return;
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (step) {
         e.preventDefault();
         setIndex((i) => (i + step + photos.length) % photos.length);
       } else if (!busy && (e.key === "k" || e.key === "K")) onDecide(current.id, "keep");
       else if (!busy && (e.key === "x" || e.key === "X")) onDecide(current.id, "trash");
+      else if (e.key === "?" && typeof helpPopover.current?.togglePopover === "function") {
+        e.preventDefault();
+        helpPopover.current.togglePopover();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -84,8 +121,23 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
     });
   }
 
+  function panPoint(dx, dy) {
+    const clamp = (v) => Math.max(0, Math.min(100, v));
+    setPoint((prev) => ({
+      x: clamp(prev.x - dx * 0.25),
+      y: clamp(prev.y - dy * 0.25),
+    }));
+  }
+
+  const techMeta = [
+    current.width && current.height ? `${current.width}×${current.height}` : null,
+    current.taken_at ? String(current.taken_at).slice(0, 16).replace("T", " ") : null,
+    current.camera_model || null,
+    formatBytes(current.size_bytes),
+  ].filter(Boolean);
+
   return (
-    <main className="review">
+    <main id="main" className="review">
       <section className="view" aria-label={cluster.title}>
         <div className="big">
           <img key={`${current.id}-${attempt}`} src={previewUrl(current.preview_key)} alt={current.filename} onClick={pickPoint} onError={() => markFailed(current.id)} />
@@ -125,6 +177,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
         <div className="verdict">
           <h2>{current.ai_reason || t.pendingReason}</h2>
           <p>{t.fmtPhotoMeta(photos.indexOf(current) + 1, photos.length, score, current.recommended_action === "keep", formatBytes(current.size_bytes))}</p>
+          {techMeta.length > 0 && <p className="exif-strip">{techMeta.join(" · ")}</p>}
           <p className="filename">{current.filename}</p>
         </div>
 
@@ -132,12 +185,24 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
           <button type="button" className="keep" aria-pressed={keep} disabled={busy} onClick={() => onDecide(current.id, "keep")}>{t.keep}</button>
           <button type="button" aria-pressed={!keep} disabled={busy} onClick={() => onDecide(current.id, "trash")}>{t.trash}</button>
         </div>
-        <p className="hint keys">{t.keysHint}</p>
+        <div className="keys-bar keys">
+          <span className="hint">{t.keysHint}</span>
+          <button type="button" className="text-btn key-help-btn" popoverTarget="photocull-shortcuts">{t.shortcutsBtn}</button>
+        </div>
+        <div id="photocull-shortcuts" ref={helpPopover} popover="auto" className="shortcut-popover">
+          <h3>{t.shortcutsTitle}</h3>
+          <dl>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{t.prevPhoto} / {t.nextPhoto}</dd></div>
+            <div><dt><kbd>K</kbd></dt><dd>{t.keep}</dd></div>
+            <div><dt><kbd>X</kbd></dt><dd>{t.trash}</dd></div>
+            <div><dt><kbd>?</kbd></dt><dd>{t.shortcutsTitle}</dd></div>
+          </dl>
+        </div>
 
         {other && !blocked && (
           <div className="compare">
-            <Crop photo={current} point={point} caption={caption(current)} />
-            <Crop photo={other} point={point} caption={caption(other)} />
+            <Crop photo={current} point={point} caption={caption(current)} onPan={panPoint} />
+            <Crop photo={other} point={point} caption={caption(other)} onPan={panPoint} />
             <p className="hint">{t.zoomHint}</p>
           </div>
         )}
