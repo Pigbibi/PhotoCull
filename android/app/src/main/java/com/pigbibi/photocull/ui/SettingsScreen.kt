@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +26,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,39 +39,51 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.pigbibi.photocull.data.AppConfig
 import com.pigbibi.photocull.model.SyncTarget
-import com.pigbibi.photocull.network.DeviceCodeSession
-import com.pigbibi.photocull.network.GoogleOAuthClient
-import com.pigbibi.photocull.network.MicrosoftOAuthClient
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.pigbibi.photocull.network.AuthFlowController
 
 @Composable
 fun SettingsScreen(
     initialConfig: AppConfig,
+    authController: AuthFlowController,
+    onRefreshConfig: () -> Unit,
     onSaveConfig: (AppConfig) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val authState by authController.state.collectAsState()
 
-    var workerUrl by remember { mutableStateOf(initialConfig.workerBaseUrl) }
-    var processorToken by remember { mutableStateOf(initialConfig.processorToken) }
-    var msClientId by remember { mutableStateOf(initialConfig.msClientId) }
-    var msRefreshToken by remember { mutableStateOf(initialConfig.msRefreshToken) }
-    var googleClientId by remember { mutableStateOf(initialConfig.googleClientId) }
-    var googleClientSecret by remember { mutableStateOf(initialConfig.googleClientSecret) }
-    var googleRefreshToken by remember { mutableStateOf(initialConfig.googleRefreshToken) }
-    var googleRedirectUrl by remember { mutableStateOf("") }
-    var syncTarget by remember { mutableStateOf(initialConfig.syncTarget) }
-    var autoSyncSingletons by remember { mutableStateOf(initialConfig.autoSyncSingletons) }
-    var wifiOnly by remember { mutableStateOf(initialConfig.wifiOnly) }
-    var backgroundEnabled by remember { mutableStateOf(initialConfig.backgroundEnabled) }
-    var scanSinceDays by remember { mutableStateOf(initialConfig.scanSinceDays.toString()) }
+    var workerUrl by rememberSaveable { mutableStateOf(initialConfig.workerBaseUrl) }
+    var processorToken by rememberSaveable { mutableStateOf(initialConfig.processorToken) }
+    var msClientId by rememberSaveable { mutableStateOf(initialConfig.msClientId) }
+    var msRefreshToken by rememberSaveable { mutableStateOf(initialConfig.msRefreshToken) }
+    var googleClientId by rememberSaveable { mutableStateOf(initialConfig.googleClientId) }
+    var googleClientSecret by rememberSaveable { mutableStateOf(initialConfig.googleClientSecret) }
+    var googleRefreshToken by rememberSaveable { mutableStateOf(initialConfig.googleRefreshToken) }
+    var googleRedirectUrl by rememberSaveable { mutableStateOf("") }
+    var syncTargetWire by rememberSaveable { mutableStateOf(initialConfig.syncTarget.wire) }
+    var autoSyncSingletons by rememberSaveable { mutableStateOf(initialConfig.autoSyncSingletons) }
+    var wifiOnly by rememberSaveable { mutableStateOf(initialConfig.wifiOnly) }
+    var backgroundEnabled by rememberSaveable { mutableStateOf(initialConfig.backgroundEnabled) }
+    var scanSinceDays by rememberSaveable { mutableStateOf(initialConfig.scanSinceDays.toString()) }
+    var localStatus by rememberSaveable { mutableStateOf("") }
 
-    var deviceSession by remember { mutableStateOf<DeviceCodeSession?>(null) }
-    var statusText by remember { mutableStateOf("") }
+    LaunchedEffect(authState.configVersion) {
+        if (authState.configVersion > 0) {
+            onRefreshConfig()
+        }
+    }
+
+    LaunchedEffect(initialConfig.msRefreshToken, initialConfig.googleRefreshToken) {
+        if (initialConfig.msRefreshToken.isNotBlank()) {
+            msRefreshToken = initialConfig.msRefreshToken
+        }
+        if (initialConfig.googleRefreshToken.isNotBlank()) {
+            googleRefreshToken = initialConfig.googleRefreshToken
+            googleRedirectUrl = ""
+        }
+    }
+
+    val syncTarget = SyncTarget.fromWire(syncTargetWire)
 
     fun currentConfig(): AppConfig = AppConfig(
         workerBaseUrl = workerUrl,
@@ -85,6 +100,8 @@ fun SettingsScreen(
         scanSinceDays = scanSinceDays.toIntOrNull()?.coerceIn(1, 365) ?: 7,
     )
 
+    val displayedStatus = authState.statusMessage.ifBlank { localStatus }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -100,7 +117,7 @@ fun SettingsScreen(
                     rowTargets.forEach { target ->
                         FilterChip(
                             selected = syncTarget == target,
-                            onClick = { syncTarget = target },
+                            onClick = { syncTargetWire = target.wire },
                             label = { Text(target.label) },
                         )
                     }
@@ -168,58 +185,28 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedButton(
+            enabled = !authState.msInFlight,
             onClick = {
-                if (msClientId.isBlank()) {
-                    statusText = "请先填写 Microsoft Client ID"
-                    return@OutlinedButton
-                }
-                scope.launch {
-                    statusText = "正在获取微软设备码…"
-                    val msClient = MicrosoftOAuthClient()
-                    val session = runCatching {
-                        withContext(Dispatchers.IO) { msClient.startDeviceCode(msClientId) }
-                    }.onFailure { err ->
-                        statusText = "获取设备码失败：${err.message}"
-                    }.getOrNull() ?: return@launch
-
-                    deviceSession = session
-                    copyToClipboard(context, session.userCode)
-                    statusText = "设备码 ${session.userCode} 已复制，请在浏览器粘贴登录…"
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.verificationUri)))
-
-                    val deadline = System.currentTimeMillis() + session.expiresInSeconds * 1000L
-                    while (System.currentTimeMillis() < deadline) {
-                        delay(session.intervalSeconds * 1000L)
-                        val tok = runCatching {
-                            withContext(Dispatchers.IO) {
-                                msClient.pollDeviceTokenOnce(msClientId, session.deviceCode)
-                            }
-                        }.onFailure { err ->
-                            statusText = "微软授权失败：${err.message}"
-                            return@launch
-                        }.getOrNull()
-
-                        if (tok?.refreshToken != null) {
-                            msRefreshToken = tok.refreshToken
-                            deviceSession = null
-                            onSaveConfig(currentConfig())
-                            statusText = "OneDrive 授权成功并已加密保存！"
-                            return@launch
-                        }
+                authController.startOneDriveDeviceFlow(currentConfig()) { session ->
+                    Handler(Looper.getMainLooper()).post {
+                        copyToClipboard(context, session.userCode)
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(session.verificationUri))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
                     }
-                    statusText = "设备码已超时，请重试"
                 }
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                deviceSession?.let { "等待登录：设备码 ${it.userCode}（已复制）" }
-                    ?: "一键登录 OneDrive",
+                authState.msDeviceSession?.let { "等待登录：设备码 ${it.userCode}（已复制）" }
+                    ?: if (authState.msInFlight) "正在连接微软授权…" else "一键登录 OneDrive",
             )
         }
 
         HorizontalDivider()
-        Text("3. Google Photos 授权（仅追加上传 appendonly）", style = MaterialTheme.typography.titleMedium)
+        Text("3. Google Photos 授权（仅追加上传 appendonly + PKCE）", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = googleClientId,
             onValueChange = { googleClientId = it },
@@ -240,75 +227,51 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedButton(
+            enabled = !authState.googleInFlight,
             onClick = {
-                if (googleClientId.isBlank()) {
-                    statusText = "请先填写 Google Client ID"
-                    return@OutlinedButton
+                authController.startGooglePhotosAuth(currentConfig()) { url ->
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
                 }
-                val url = GoogleOAuthClient().buildAuthorizeUrl(googleClientId)
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                statusText = "浏览器授权完成后，复制跳转后的 http://127.0.0.1:... 地址粘贴到下方"
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("第一步：在浏览器授权 Google Photos")
+            Text(
+                if (authState.googleInFlight) "等待浏览器完成 Google Photos 授权…" else "第一步：在浏览器授权 Google Photos",
+            )
         }
         OutlinedTextField(
             value = googleRedirectUrl,
             onValueChange = { googleRedirectUrl = it },
-            label = { Text("粘贴跳转后的回调地址（含 code=...）") },
+            label = { Text("备用手动粘贴：跳转后的 127.0.0.1 回调地址（含 code & state）") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedButton(
+            enabled = !authState.googleInFlight && googleRedirectUrl.isNotBlank(),
             onClick = {
-                val code = Uri.parse(googleRedirectUrl.trim()).getQueryParameter("code")
-                if (code.isNullOrBlank()) {
-                    statusText = "回调地址里未找到 code 参数"
-                    return@OutlinedButton
-                }
-                scope.launch {
-                    statusText = "正在换取 Google Photos Refresh Token…"
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            GoogleOAuthClient().exchangeAuthorizationCode(
-                                clientId = googleClientId,
-                                clientSecret = googleClientSecret,
-                                code = code,
-                            )
-                        }
-                    }.onSuccess { tok ->
-                        if (!tok.refreshToken.isNullOrBlank()) {
-                            googleRefreshToken = tok.refreshToken
-                            googleRedirectUrl = ""
-                            onSaveConfig(currentConfig())
-                            statusText = "Google Photos 授权成功并已加密保存！"
-                        } else {
-                            statusText = "Google 未返回 refresh_token，请重新授权"
-                        }
-                    }.onFailure { err ->
-                        statusText = "换取失败：${err.message}"
-                    }
-                }
+                authController.submitManualGoogleCallback(currentConfig(), googleRedirectUrl)
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("第二步：保存 Google Photos 授权")
+            Text("备用第二步：校验 state 并保存 Google Photos 授权")
         }
 
         Spacer(Modifier.height(4.dp))
         Button(
             onClick = {
                 onSaveConfig(currentConfig())
-                statusText = "设置已加密保存，后台调度已更新"
+                localStatus = "设置已加密保存，后台调度已更新"
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("保存全部设置")
         }
 
-        if (statusText.isNotBlank()) {
-            Text(statusText, style = MaterialTheme.typography.bodySmall)
+        if (displayedStatus.isNotBlank()) {
+            Text(displayedStatus, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(24.dp))
     }

@@ -28,14 +28,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +54,24 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.pigbibi.photocull.model.CullAction
 import com.pigbibi.photocull.model.PendingBurstCluster
+
+private val decisionsMapSaver: Saver<SnapshotStateMap<Long, CullAction>, String> = Saver(
+    save = { map ->
+        map.entries.joinToString(",") { "${it.key}:${it.value.wire}" }
+    },
+    restore = { encoded ->
+        mutableStateMapOf<Long, CullAction>().apply {
+            if (encoded.isNotBlank()) {
+                for (pair in encoded.split(",")) {
+                    val parts = pair.split(":")
+                    val id = parts.getOrNull(0)?.toLongOrNull() ?: continue
+                    val action = CullAction.fromWire(parts.getOrNull(1))
+                    put(id, action)
+                }
+            }
+        }
+    },
+)
 
 @Composable
 fun GreasePencilMark(
@@ -110,9 +130,9 @@ fun LightTableScreen(
     modifier: Modifier = Modifier,
 ) {
     val neutralBg = if (isSystemInDarkTheme()) Color(0xFF1C1C1B) else Color(0xFFF2F2F0)
-    var selectedIdx by remember(cluster.clusterId) { mutableIntStateOf(0) }
-    var albumName by remember(cluster.clusterId) { mutableStateOf(cluster.albumName) }
-    val decisions = remember(cluster.clusterId) {
+    var selectedIdx by rememberSaveable(cluster.clusterId) { mutableIntStateOf(0) }
+    var albumName by rememberSaveable(cluster.clusterId) { mutableStateOf(cluster.albumName) }
+    val decisions = rememberSaveable(cluster.clusterId, saver = decisionsMapSaver) {
         mutableStateMapOf<Long, CullAction>().apply {
             cluster.frames.forEach { put(it.mediaId, it.effectiveAction) }
         }
@@ -124,10 +144,6 @@ fun LightTableScreen(
         val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
         scale = nextScale
         panOffset = if (nextScale > 1.01f) panOffset + panChange else Offset.Zero
-    }
-
-    LaunchedEffect(cluster.clusterId) {
-        selectedIdx = 0
     }
 
     val safeIdx = selectedIdx.coerceIn(0, (cluster.frames.size - 1).coerceAtLeast(0))

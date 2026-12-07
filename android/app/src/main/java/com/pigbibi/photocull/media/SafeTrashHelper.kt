@@ -11,8 +11,17 @@ import androidx.activity.result.IntentSenderRequest
  */
 object SafeTrashHelper {
     fun buildTrashIntentRequest(resolver: ContentResolver, uris: List<Uri>): IntentSenderRequest? {
+        return buildTrashPayload(uris) { targets ->
+            val pendingIntent = MediaStore.createTrashRequest(resolver, targets, true)
+            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+        }
+    }
+
+    internal fun <T> buildTrashPayload(
+        uris: List<Uri>,
+        createRequest: (List<Uri>) -> T,
+    ): T? {
         if (uris.isEmpty()) return null
-        val pendingIntent = MediaStore.createTrashRequest(resolver, uris, true)
-        return IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+        return createRequest(uris)
     }
 }

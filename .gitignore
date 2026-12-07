@@ -12,7 +12,11 @@ __pycache__/
 .wrangler/
 wrangler.local.jsonc
 .DS_Store
-data/
+/data/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 
 # Governance anti-leak patterns
 docs/audits/

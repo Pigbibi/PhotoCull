@@ -5,10 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import com.pigbibi.photocull.background.BackgroundScheduler
 import com.pigbibi.photocull.data.SecureConfigStore
+import com.pigbibi.photocull.network.AuthFlowController
 
 class PhotoCullApp : Application() {
+    lateinit var authFlowController: AuthFlowController
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        authFlowController = AuthFlowController(applicationContext)
         createNotificationChannels()
         val cfg = SecureConfigStore(this).load()
         if (cfg.backgroundEnabled) {

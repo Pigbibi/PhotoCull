@@ -17,10 +17,8 @@ import java.util.concurrent.TimeUnit
 class AiCullClient(
     private val workerBaseUrl: String,
     private val processorToken: String,
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
+    private val httpClient: OkHttpClient = SharedHttp.client.newBuilder()
         .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
         .build(),
 ) {
     fun scoreBurst(

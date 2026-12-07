@@ -122,7 +122,7 @@ class OneDriveUploader(
         const val DEFAULT_SIMPLE_LIMIT = 4 * 1024 * 1024
         const val DEFAULT_CHUNK_SIZE = 327_680 * 10 // 3.2 MiB (multiple of 320 KiB)
 
-        private fun defaultUploadClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultUploadClient(): OkHttpClient = SharedHttp.client.newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(90, TimeUnit.SECONDS)
@@ -136,7 +136,7 @@ class OneDriveUploader(
 class GooglePhotosUploader(
     private val accessToken: String,
     private val apiBaseUrl: String = "https://photoslibrary.googleapis.com",
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+    private val httpClient: OkHttpClient = SharedHttp.client.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS)

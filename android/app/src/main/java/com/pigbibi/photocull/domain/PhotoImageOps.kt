@@ -33,7 +33,7 @@ object PhotoImageOps {
             val grayPixels = IntArray(72)
             val argb9x8 = IntArray(72)
             gray9x8.getPixels(argb9x8, 0, 9, 0, 0, 9, 8)
-            gray9x8.recycle()
+            if (gray9x8 !== bmp) gray9x8.recycle()
             for (i in argb9x8.indices) {
                 val px = argb9x8[i]
                 val r = (px ushr 16) and 0xFF
@@ -46,7 +46,7 @@ object PhotoImageOps {
             val small64 = Bitmap.createScaledBitmap(bmp, 64, 64, true)
             val argb64 = IntArray(64 * 64)
             small64.getPixels(argb64, 0, 64, 0, 0, 64, 64)
-            small64.recycle()
+            if (small64 !== bmp) small64.recycle()
             val hist = BurstClusterer.computeColorHistogramFromArgb(argb64)
             ImageFeatures(dhash = dhash, colorHist = hist)
         } finally {

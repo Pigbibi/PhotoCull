@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
         } else {
             bannerMessage = "已取消移入回收站，本组保留待审"
         }
-        awaitingTrashClusterId = null
+        clearAwaitingTrashState()
         refreshFromDb()
     }
 
@@ -97,12 +97,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         configStore = SecureConfigStore(this)
         ledgerDb = SyncLedgerDb(this)
+        restorePendingState(savedInstanceState)
 
-        requestRequiredPermissions()
+        if (savedInstanceState == null) {
+            requestRequiredPermissions()
+        }
         refreshFromDb()
         if (intent?.getBooleanExtra(EXTRA_OPEN_REVIEW, false) == true) {
             activeTab = 0
         }
+
+        val authController = (application as PhotoCullApp).authFlowController
 
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
@@ -143,6 +148,8 @@ class MainActivity : ComponentActivity() {
                             1 -> SyncOverviewTab()
                             else -> SettingsScreen(
                                 initialConfig = config,
+                                authController = authController,
+                                onRefreshConfig = { refreshFromDb() },
                                 onSaveConfig = { updated ->
                                     configStore.save(updated)
                                     config = updated
@@ -159,6 +166,46 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_ACTIVE_TAB, activeTab)
+        awaitingTrashClusterId?.let { cid ->
+            outState.putString(STATE_TRASH_CLUSTER_ID, cid)
+            outState.putString(STATE_TRASH_ALBUM, awaitingTrashAlbum)
+            val entries = awaitingTrashDecisions.entries.toList()
+            outState.putLongArray(STATE_TRASH_DECISION_KEYS, entries.map { it.key }.toLongArray())
+            outState.putStringArrayList(
+                STATE_TRASH_DECISION_VALS,
+                ArrayList(entries.map { it.value.wire }),
+            )
+            outState.putLongArray(STATE_TRASH_MEDIA_IDS, awaitingTrashMediaIds.toLongArray())
+        }
+    }
+
+    private fun restorePendingState(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) return
+        activeTab = savedInstanceState.getInt(STATE_ACTIVE_TAB, 0)
+        val cid = savedInstanceState.getString(STATE_TRASH_CLUSTER_ID) ?: return
+        awaitingTrashClusterId = cid
+        awaitingTrashAlbum = savedInstanceState.getString(STATE_TRASH_ALBUM, "")
+        val keys = savedInstanceState.getLongArray(STATE_TRASH_DECISION_KEYS) ?: LongArray(0)
+        val vals = savedInstanceState.getStringArrayList(STATE_TRASH_DECISION_VALS) ?: arrayListOf()
+        val map = LinkedHashMap<Long, CullAction>()
+        for (i in keys.indices) {
+            val action = CullAction.fromWire(vals.getOrNull(i))
+            map[keys[i]] = action
+        }
+        awaitingTrashDecisions = map
+        awaitingTrashMediaIds = savedInstanceState.getLongArray(STATE_TRASH_MEDIA_IDS)?.toSet().orEmpty()
+    }
+
+    private fun clearAwaitingTrashState() {
+        awaitingTrashClusterId = null
+        awaitingTrashAlbum = ""
+        awaitingTrashDecisions = emptyMap()
+        awaitingTrashMediaIds = emptySet()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -328,5 +375,11 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_REVIEW = "open_review"
+        private const val STATE_ACTIVE_TAB = "state_active_tab"
+        private const val STATE_TRASH_CLUSTER_ID = "state_trash_cluster_id"
+        private const val STATE_TRASH_ALBUM = "state_trash_album"
+        private const val STATE_TRASH_DECISION_KEYS = "state_trash_decision_keys"
+        private const val STATE_TRASH_DECISION_VALS = "state_trash_decision_vals"
+        private const val STATE_TRASH_MEDIA_IDS = "state_trash_media_ids"
     }
 }
