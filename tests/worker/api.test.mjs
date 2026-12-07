@@ -578,3 +578,55 @@ test("multi-source mobile clusters submit, filter approved by source/device, and
   );
   assert.equal(badTarget.status, 400);
 });
+
+test("processor state-db round-trip validates SQLite header and stays blocked from user previews", async () => {
+  const db = createMockD1();
+  const r2 = createMockR2();
+  const env = makeEnv(db, r2);
+  const procHeaders = { Authorization: `Bearer ${env.PROCESSOR_TOKEN}` };
+  const userCookie = await createUserCookie(env);
+
+  const missing = await handleRequest(
+    new Request("https://photocull.example/api/processor/state-db", { headers: procHeaders }),
+    env,
+  );
+  assert.equal(missing.status, 404);
+
+  const invalidPut = await handleRequest(
+    new Request("https://photocull.example/api/processor/state-db", {
+      method: "PUT",
+      headers: { ...procHeaders, "Content-Type": "application/x-sqlite3" },
+      body: new Uint8Array([1, 2, 3, 4]),
+    }),
+    env,
+  );
+  assert.equal(invalidPut.status, 400);
+
+  const sqliteBytes = new TextEncoder().encode("SQLite format 3\0payload-bytes");
+  const putRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/state-db", {
+      method: "PUT",
+      headers: { ...procHeaders, "Content-Type": "application/x-sqlite3" },
+      body: sqliteBytes,
+    }),
+    env,
+  );
+  assert.equal(putRes.status, 200);
+  const putJson = await putRes.json();
+  assert.equal(putJson.bytes, sqliteBytes.byteLength);
+
+  const getRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/state-db", { headers: procHeaders }),
+    env,
+  );
+  assert.equal(getRes.status, 200);
+  assert.deepEqual(new Uint8Array(await getRes.arrayBuffer()), sqliteBytes);
+
+  const blockedUser = await handleRequest(
+    new Request("https://photocull.example/api/previews/_control%2Fstate.sqlite3", {
+      headers: { Cookie: userCookie },
+    }),
+    env,
+  );
+  assert.equal(blockedUser.status, 400);
+});

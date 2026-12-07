@@ -580,6 +580,50 @@ class ExecutorTests(unittest.TestCase):
             self.assertEqual(db.get_scanned_item("SOLO_NEW_2")["status"], "skipped_singleton")
             db.close()
 
+    def test_worker_client_state_db_download_and_upload(self) -> None:
+        import urllib.error
+        from unittest.mock import patch
+
+        class FakeResp:
+            def __init__(self, payload: bytes) -> None:
+                self._payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self) -> bytes:
+                return self._payload
+
+        client = WorkerClient("https://photocull.example", "tok_123")
+
+        def raise_404(req, timeout=30):
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+        with patch("urllib.request.urlopen", side_effect=raise_404):
+            self.assertIsNone(client.download_state_db())
+
+        sqlite_payload = b"SQLite format 3\x00test"
+        with patch("urllib.request.urlopen", return_value=FakeResp(sqlite_payload)):
+            self.assertEqual(client.download_state_db(), sqlite_payload)
+
+        captured: dict = {}
+
+        def fake_put(req, timeout=30):
+            captured["method"] = req.get_method()
+            captured["url"] = req.full_url
+            captured["data"] = req.data
+            return FakeResp(b'{"ok":true,"bytes":20}')
+
+        with patch("urllib.request.urlopen", side_effect=fake_put):
+            res = client.upload_state_db(sqlite_payload)
+        self.assertEqual(res["ok"], True)
+        self.assertEqual(captured["method"], "PUT")
+        self.assertEqual(captured["url"], "https://photocull.example/api/processor/state-db")
+        self.assertEqual(captured["data"], sqlite_payload)
+
 
 if __name__ == "__main__":
     unittest.main()
