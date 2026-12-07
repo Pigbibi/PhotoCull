@@ -10,10 +10,12 @@ import { handleRequest } from "../../worker/src/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "../..");
-const MIGRATION_SQL = fs.readFileSync(
-  path.join(ROOT_DIR, "migrations/0001_init.sql"),
-  "utf8",
-);
+const MIGRATION_SQL = fs
+  .readdirSync(path.join(ROOT_DIR, "migrations"))
+  .filter((name) => /^\d{4}_.*\.sql$/.test(name))
+  .sort()
+  .map((name) => fs.readFileSync(path.join(ROOT_DIR, "migrations", name), "utf8"))
+  .join("\n");
 
 function createMockD1() {
   const sqlite = new DatabaseSync(":memory:");
@@ -374,4 +376,193 @@ test("on-demand scan-request lifecycle between web user and processor", async ()
 
   const after = await (await handleRequest(new Request("https://photocull.example/api/processor/scan-request", { headers: procHeaders }), env)).json();
   assert.equal(after.requested, false);
+});
+
+test("multi-source mobile clusters submit, filter approved by source/device, and record generic results", async () => {
+  const db = createMockD1();
+  const r2 = createMockR2();
+  const env = makeEnv(db, r2);
+  const procHeaders = {
+    Authorization: `Bearer ${env.PROCESSOR_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+
+  // Submit a legacy OneDrive cluster (defaults to source_type=onedrive, target_provider=gphotos)
+  const odRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/clusters", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        id: "cluster-od-1",
+        title: "OneDrive Burst",
+        photos: [
+          {
+            id: "od-p1",
+            onedrive_item_id: "od-item-1",
+            filename: "IMG_0001.JPG",
+            size_bytes: 1000,
+            preview_key: "cluster-od-1/od-p1.jpg",
+            recommended_action: "keep",
+          },
+        ],
+      }),
+    }),
+    env,
+  );
+  assert.equal(odRes.status, 201);
+  const odBody = await odRes.json();
+  assert.equal(odBody.cluster.source_type, "onedrive");
+  assert.equal(odBody.cluster.target_provider, "gphotos");
+
+  // Submit an iOS PhotoKit cluster targeting OneDrive (no onedrive_item_id needed)
+  const iosRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/clusters", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        id: "cluster-ios-1",
+        title: "iPhone Burst",
+        source_type: "ios_photos",
+        source_device_id: "iphone-device-1",
+        target_provider: "onedrive",
+        photos: [
+          {
+            id: "ios-p1",
+            source_asset_id: "PHASSET-AAA",
+            filename: "IMG_1001.HEIC",
+            size_bytes: 2000,
+            preview_key: "cluster-ios-1/ios-p1.jpg",
+            recommended_action: "keep",
+          },
+          {
+            id: "ios-p2",
+            source_asset_id: "PHASSET-BBB",
+            filename: "IMG_1002.HEIC",
+            size_bytes: 1500,
+            preview_key: "cluster-ios-1/ios-p2.jpg",
+            recommended_action: "trash",
+          },
+        ],
+      }),
+    }),
+    env,
+  );
+  assert.equal(iosRes.status, 201);
+  const iosBody = await iosRes.json();
+  assert.equal(iosBody.cluster.source_type, "ios_photos");
+  assert.equal(iosBody.cluster.source_device_id, "iphone-device-1");
+  assert.equal(iosBody.cluster.target_provider, "onedrive");
+  assert.equal(iosBody.cluster.photos[0].source_asset_id, "PHASSET-AAA");
+
+  // Approve both clusters
+  const userCookie = await createUserCookie(env);
+  const approveAll = await handleRequest(
+    new Request("https://photocull.example/api/clusters/approve-all-recommended", {
+      method: "POST",
+      headers: { Cookie: userCookie },
+    }),
+    env,
+  );
+  assert.equal(approveAll.status, 200);
+
+  // Filter approved clusters by source_type + device_id
+  const iosApproved = await (
+    await handleRequest(
+      new Request(
+        "https://photocull.example/api/processor/approved?source_type=ios_photos&device_id=iphone-device-1",
+        { headers: procHeaders },
+      ),
+      env,
+    )
+  ).json();
+  assert.equal(iosApproved.clusters.length, 1);
+  assert.equal(iosApproved.clusters[0].id, "cluster-ios-1");
+
+  const otherDeviceApproved = await (
+    await handleRequest(
+      new Request(
+        "https://photocull.example/api/processor/approved?source_type=ios_photos&device_id=iphone-device-2",
+        { headers: procHeaders },
+      ),
+      env,
+    )
+  ).json();
+  assert.equal(otherDeviceApproved.clusters.length, 0);
+
+  const odApproved = await (
+    await handleRequest(
+      new Request("https://photocull.example/api/processor/approved?source_type=onedrive", {
+        headers: procHeaders,
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(odApproved.clusters.length, 1);
+  assert.equal(odApproved.clusters[0].id, "cluster-od-1");
+
+  // Record generic result from mobile client
+  const resultRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/clusters/cluster-ios-1/result", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        status: "completed",
+        results: [
+          {
+            photo_id: "ios-p1",
+            source_status: "kept",
+            target_status: "uploaded",
+            target_item_id: "od-uploaded-123",
+          },
+          {
+            photo_id: "ios-p2",
+            source_status: "trashed",
+            target_status: "skipped",
+          },
+        ],
+      }),
+    }),
+    env,
+  );
+  assert.equal(resultRes.status, 200);
+  const resultBody = await resultRes.json();
+  assert.equal(resultBody.cluster.status, "completed");
+  assert.equal(resultBody.cluster.photos[0].target_status, "uploaded");
+  assert.equal(resultBody.cluster.photos[0].target_item_id, "od-uploaded-123");
+  assert.equal(resultBody.cluster.photos[0].gphotos_status, "skipped");
+  assert.equal(resultBody.cluster.photos[0].gphotos_media_item_id, null);
+  assert.equal(resultBody.cluster.photos[1].source_status, "trashed");
+  assert.equal(resultBody.cluster.photos[1].onedrive_status, "skipped");
+
+  // Reject invalid source_type and target_provider
+  const badSource = await handleRequest(
+    new Request("https://photocull.example/api/processor/approved?source_type=dropbox", {
+      headers: procHeaders,
+    }),
+    env,
+  );
+  assert.equal(badSource.status, 400);
+
+  const badTarget = await handleRequest(
+    new Request("https://photocull.example/api/processor/clusters", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        id: "cluster-bad",
+        title: "Bad Target",
+        target_provider: "dropbox",
+        photos: [
+          {
+            id: "bad-p1",
+            source_asset_id: "A1",
+            filename: "a.jpg",
+            preview_key: "bad/a.jpg",
+            recommended_action: "keep",
+          },
+        ],
+      }),
+    }),
+    env,
+  );
+  assert.equal(badTarget.status, 400);
 });
