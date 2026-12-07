@@ -21,30 +21,23 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
       - name: Install JS dependencies
         run: npm ci
       - name: Run Worker tests
         run: npm test
       - name: Build frontend assets
         run: npm run build
-      - name: Install Python dependencies
-        run: python -m pip install --disable-pip-version-check -r processor/requirements.txt
-      - name: Run Python tests
-        run: python -m unittest discover -s tests/python -p 'test_*.py' -v
       - name: Dry-run D1 SQL migrations in memory
         run: |
-          python - <<'PY'
-          import sqlite3
-          from pathlib import Path
-          conn = sqlite3.connect(":memory:")
-          conn.execute("PRAGMA foreign_keys = ON;")
-          sql = Path("migrations/0001_init.sql").read_text(encoding="utf-8")
-          for _ in range(2):
-              conn.executescript(sql)
-          PY
+          node -e '
+            const fs = require("node:fs");
+            const { DatabaseSync } = require("node:sqlite");
+            const db = new DatabaseSync(":memory:");
+            db.exec("PRAGMA foreign_keys = ON;");
+            db.exec(fs.readFileSync("migrations/0001_init.sql", "utf8"));
+            db.exec(fs.readFileSync("migrations/0002_multi_source.sql", "utf8"));
+            db.close();
+          '
       - name: Validate workflow syntax with actionlint
         run: |
           set -euo pipefail

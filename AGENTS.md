@@ -2,22 +2,21 @@
 
 ## 项目是什么
 
-面向旅拍场景的精选与同步工作台：由 Ubuntu 后台定时扫描 OneDrive、对连拍聚类并调用多模态 AI 评分，通过 Cloudflare 审核台确认后移入 OneDrive 回收站，并将保留的精选上传至 Google Photos。
+以 Android 手机为唯一源头的旅拍连拍精选与双云同步工作台：手机端后台静默感知新照片、本地聚类并调用 Cloudflare Worker 云端 Gemini 接口评分；确认后废片通过 Android 系统回收站（`MediaStore.createTrashRequest`）安全删除，保留精选与单张自动同步至 OneDrive 与 Google Photos。
 
 ## 技术栈
 
-- 云端审核台：React 19 + Vite + Cloudflare Worker + D1 + private R2
-- 后台处理器：Python 3.11+ + Pillow + SQLite（Ubuntu `systemd` 定时器）
+- 移动端：原生 Android（Kotlin + Jetpack Compose + WorkManager + ForegroundService）
+- 云端服务：Cloudflare Worker + D1 + private R2 + React 19 / Vite
 
 ## 目录
 
-- `web/` — 移动端优先的审核前端
-- `worker/` — Cloudflare Worker API 与 GitHub OAuth 鉴权
+- `worker/` — Cloudflare Worker API（含 `/api/processor/ai-cull` Gemini 代理）与 GitHub OAuth 鉴权
+- `web/` — 云端审核与状态前端
 - `migrations/` — D1 数据库迁移脚本
-- `processor/` — Ubuntu 扫描、dHash 聚类、AI 选优与同步执行器
-- `deploy/systemd/` — Mac mini (`ubuntu-server`) 定时器单元
-- `docs/` — 部署与接入指南，界面设计方向见 `docs/design.md`
-- `tests/` — Worker 与 Python 单元测试
+- `android/` — 原生 Android（Kotlin + Compose）客户端（待建/演进）
+- `docs/` — 部署与界面设计说明（见 `docs/design.md`）
+- `tests/` — Worker 单元测试
 
 ## 本地验证
 
@@ -25,7 +24,6 @@
 npm ci
 npm test
 npm run build
-.venv/bin/python -m unittest discover -s tests/python -p 'test_*.py'
 ```
 
 ## 命名与文档
@@ -36,12 +34,12 @@ npm run build
 ## 不要做
 
 - 不要在 Google Photos 接入 `photoslibrary.readonly` 或尝试读取/删除历史全库。
-- 不要在代码、日志或配置文件中写入真实 OAuth 密钥、Refresh Token 或个人路径。
-- 不要绕过 `If-Match` 核对或在 AI 判定异常时默认标记 `trash`。
+- 不要在代码、日志、APK 或配置文件中写入真实 OAuth 密钥、API Key、Refresh Token 或个人路径。
+- 不要绕过系统回收站做静默硬删，也不要在 AI 判定异常时默认标记 `trash`。
 
 <!-- content-boundary:begin -->
 - 公开材料不出现真实账号、Bucket ID、Database ID 或个人域名前缀，统一使用占位符。
-- 所有密钥与 Token 通过 `wrangler secret put` 或服务器 `.env` 注入，不进入 Git。
+- 所有密钥与 Token 通过 `wrangler secret put` 或设备加密存储注入，不进入 Git。
 <!-- content-boundary:end -->
 
 ## 提交与 PR

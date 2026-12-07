@@ -579,54 +579,118 @@ test("multi-source mobile clusters submit, filter approved by source/device, and
   assert.equal(badTarget.status, 400);
 });
 
-test("processor state-db round-trip validates SQLite header and stays blocked from user previews", async () => {
+test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fails safe to keep", async () => {
   const db = createMockD1();
   const r2 = createMockR2();
-  const env = makeEnv(db, r2);
-  const procHeaders = { Authorization: `Bearer ${env.PROCESSOR_TOKEN}` };
-  const userCookie = await createUserCookie(env);
+  const baseEnv = makeEnv(db, r2);
+  const procHeaders = {
+    Authorization: `Bearer ${baseEnv.PROCESSOR_TOKEN}`,
+    "Content-Type": "application/json",
+  };
 
-  const missing = await handleRequest(
-    new Request("https://photocull.example/api/processor/state-db", { headers: procHeaders }),
-    env,
-  );
-  assert.equal(missing.status, 404);
-
-  const invalidPut = await handleRequest(
-    new Request("https://photocull.example/api/processor/state-db", {
-      method: "PUT",
-      headers: { ...procHeaders, "Content-Type": "application/x-sqlite3" },
-      body: new Uint8Array([1, 2, 3, 4]),
+  // Unauthorized rejected
+  const unauth = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-cull", {
+      method: "POST",
+      body: JSON.stringify({ count: 2, contact_sheet_base64: "AAAA" }),
     }),
-    env,
+    makeEnv(db, r2),
   );
-  assert.equal(invalidPut.status, 400);
+  assert.equal(unauth.status, 401);
 
-  const sqliteBytes = new TextEncoder().encode("SQLite format 3\0payload-bytes");
-  const putRes = await handleRequest(
-    new Request("https://photocull.example/api/processor/state-db", {
-      method: "PUT",
-      headers: { ...procHeaders, "Content-Type": "application/x-sqlite3" },
-      body: sqliteBytes,
+  // Invalid count rejected
+  const badCount = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-cull", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({ count: 0, contact_sheet_base64: "AAAA" }),
     }),
-    env,
+    makeEnv(db, r2),
   );
-  assert.equal(putRes.status, 200);
-  const putJson = await putRes.json();
-  assert.equal(putJson.bytes, sqliteBytes.byteLength);
+  assert.equal(badCount.status, 400);
 
-  const getRes = await handleRequest(
-    new Request("https://photocull.example/api/processor/state-db", { headers: procHeaders }),
-    env,
-  );
-  assert.equal(getRes.status, 200);
-  assert.deepEqual(new Uint8Array(await getRes.arrayBuffer()), sqliteBytes);
-
-  const blockedUser = await handleRequest(
-    new Request("https://photocull.example/api/previews/_control%2Fstate.sqlite3", {
-      headers: { Cookie: userCookie },
+  // Missing AI_API_KEY fails safe to all keep
+  const noKeyRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-cull", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        count: 2,
+        contact_sheet_base64: "AAAA",
+        default_album: "2026-12 旅拍精选",
+      }),
     }),
-    env,
+    makeEnv(db, r2),
   );
-  assert.equal(blockedUser.status, 400);
+  assert.equal(noKeyRes.status, 200);
+  const noKeyJson = await noKeyRes.json();
+  assert.equal(noKeyJson.suggested_album, "2026-12 旅拍精选");
+  assert.deepEqual(
+    noKeyJson.picks.map((p) => p.action),
+    ["keep", "keep"],
+  );
+
+  // Valid Gemini response parses keep/trash, album name, and defaults missing index to keep
+  const envWithGemini = {
+    ...makeEnv(db, r2),
+    AI_PROVIDER: "gemini",
+    AI_API_KEY: "test-gemini-key",
+    AI_MODEL: "gemini-flash-latest",
+    FETCH_IMPL: async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: '```json\n{"suggested_album":"京都夜景","picks":[{"index":1,"action":"keep","score":93,"reason":"构图稳定清晰"},{"index":2,"action":"trash","score":41,"reason":"明显抖糊"}]}\n```',
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  };
+  const aiRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-cull", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({
+        count: 3,
+        contact_sheet_base64: "AAAA",
+        default_album: "默认相册",
+      }),
+    }),
+    envWithGemini,
+  );
+  assert.equal(aiRes.status, 200);
+  const aiJson = await aiRes.json();
+  assert.equal(aiJson.suggested_album, "京都夜景");
+  assert.deepEqual(
+    aiJson.picks.map((p) => p.action),
+    ["keep", "trash", "keep"],
+  );
+
+  // Upstream failure fails safe to all keep
+  const envFail = {
+    ...envWithGemini,
+    FETCH_IMPL: async () => new Response("upstream error", { status: 503 }),
+  };
+  const failRes = await handleRequest(
+    new Request("https://photocull.example/api/processor/ai-cull", {
+      method: "POST",
+      headers: procHeaders,
+      body: JSON.stringify({ count: 2, contact_sheet_base64: "AAAA" }),
+    }),
+    envFail,
+  );
+  assert.equal(failRes.status, 200);
+  const failJson = await failRes.json();
+  assert.deepEqual(
+    failJson.picks.map((p) => p.action),
+    ["keep", "keep"],
+  );
 });
