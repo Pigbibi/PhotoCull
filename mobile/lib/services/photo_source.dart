@@ -21,9 +21,15 @@ abstract class PhotoSource {
 
 /// Native iOS PhotoKit / Android MediaStore adapter backed by photo_manager.
 class PhotoManagerSource implements PhotoSource {
+  PhotoManagerSource({bool? isIOS}) : _isIOS = isIOS;
+
+  final bool? _isIOS;
+
+  bool get _runningOnIOS => _isIOS ?? Platform.isIOS;
+
   @override
   SourceType get sourceType =>
-      Platform.isIOS ? SourceType.iosPhotos : SourceType.androidMedia;
+      _runningOnIOS ? SourceType.iosPhotos : SourceType.androidMedia;
 
   @override
   Future<List<LocalPhotoAsset>> scanRecentPhotos({
@@ -66,7 +72,9 @@ class PhotoManagerSource implements PhotoSource {
         if (thumb == null || thumb.isEmpty) continue;
 
         final file = await entity.file;
-        final sizeBytes = file != null && file.existsSync() ? file.lengthSync() : thumb.length;
+        final sizeBytes = (file != null && await file.exists())
+            ? await file.length()
+            : thumb.length;
         collected.add(
           LocalPhotoAsset(
             assetId: entity.id,
@@ -94,6 +102,13 @@ class PhotoManagerSource implements PhotoSource {
   @override
   Future<List<String>> moveToSystemTrash(List<String> assetIds) async {
     if (assetIds.isEmpty) return const <String>[];
+    if (!_runningOnIOS) {
+      // PhotoManager.editor.deleteWithIds performs a silent permanent delete on Android.
+      // Refuse deletion until Android MediaStore.createTrashRequest is wired natively.
+      throw UnsupportedError(
+        "OS-confirmed Trash is only implemented for iOS PhotoKit; refusing silent hard-delete on Android.",
+      );
+    }
     return PhotoManager.editor.deleteWithIds(assetIds);
   }
 }

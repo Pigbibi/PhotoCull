@@ -1,9 +1,14 @@
+// ignore: deprecated_member_use
 import "package:flutter/material.dart";
 
 import "models/photo_models.dart";
+import "services/execution_pipeline.dart";
 import "services/photo_source.dart";
+import "services/review_api_client.dart";
 import "services/scan_pipeline.dart";
+import "services/target_uploader.dart";
 import "services/worker_api_client.dart";
+import "widgets/light_table_review_page.dart";
 
 void main() {
   runApp(const PhotoCullMobileApp());
@@ -47,6 +52,9 @@ class _ScanHomePageState extends State<ScanHomePage> {
   final _workerUrlController = TextEditingController();
   final _tokenController = TextEditingController();
   final _deviceIdController = TextEditingController(text: "mobile-device-1");
+  final _oneDriveTokenController = TextEditingController();
+  final _gphotosTokenController = TextEditingController();
+  final _sessionCookieController = TextEditingController();
 
   TargetProvider _targetProvider = TargetProvider.onedrive;
   bool _running = false;
@@ -57,6 +65,9 @@ class _ScanHomePageState extends State<ScanHomePage> {
     _workerUrlController.dispose();
     _tokenController.dispose();
     _deviceIdController.dispose();
+    _oneDriveTokenController.dispose();
+    _gphotosTokenController.dispose();
+    _sessionCookieController.dispose();
     super.dispose();
   }
 
@@ -82,14 +93,114 @@ class _ScanHomePageState extends State<ScanHomePage> {
         deviceId: deviceId,
       );
       final summary = await pipeline.scanAndSubmit(targetProvider: _targetProvider);
+      if (!mounted) return;
       setState(() {
         _status =
-            "Scanned ${summary.scannedPhotos} photos, formed ${summary.formedClusters} clusters, submitted ${summary.submittedClusters} clusters (${summary.submittedPhotos} photos).";
+            "Scanned ${summary.scannedPhotos} photos, formed ${summary.formedClusters} clusters, submitted ${summary.submittedClusters} clusters (${summary.submittedPhotos} photos), skipped ${summary.skippedPhotos}, failed ${summary.failedClusters}.";
       });
     } catch (err) {
+      if (!mounted) return;
       setState(() => _status = "Scan failed: $err");
     } finally {
       client.close();
+      if (mounted) {
+        setState(() => _running = false);
+      }
+    }
+  }
+
+  Future<void> _runExecute() async {
+    final baseUrl = _workerUrlController.text.trim();
+    final token = _tokenController.text.trim();
+    final deviceId = _deviceIdController.text.trim();
+    final oneDriveToken = _oneDriveTokenController.text.trim();
+    final gphotosToken = _gphotosTokenController.text.trim();
+    if (baseUrl.isEmpty || token.isEmpty || deviceId.isEmpty) {
+      setState(() => _status = "Worker URL, processor token, and device ID are required.");
+      return;
+    }
+
+    setState(() {
+      _running = true;
+      _status = "Fetching approved clusters and executing uploads/trash...";
+    });
+
+    final client = WorkerApiClient(baseUrl: baseUrl, processorToken: token);
+    final uploaders = <TargetProvider, TargetUploader>{};
+    if (oneDriveToken.isNotEmpty) {
+      uploaders[TargetProvider.onedrive] = OneDriveUploader(accessToken: oneDriveToken);
+    }
+    if (gphotosToken.isNotEmpty) {
+      uploaders[TargetProvider.gphotos] = GooglePhotosUploader(accessToken: gphotosToken);
+    }
+
+    try {
+      final pipeline = MobileExecutionPipeline(
+        source: PhotoManagerSource(),
+        workerClient: client,
+        deviceId: deviceId,
+        uploaders: uploaders,
+      );
+      final summary = await pipeline.executeApproved();
+      if (!mounted) return;
+      setState(() {
+        _status =
+            "Executed ${summary.processedClusters} clusters: uploaded ${summary.uploadedPhotos}, trashed ${summary.trashedPhotos}, failed ${summary.failedPhotos}, report errors ${summary.reportFailures}.";
+      });
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _status = "Execution failed: $err");
+    } finally {
+      client.close();
+      for (final uploader in uploaders.values) {
+        uploader.close();
+      }
+      if (mounted) {
+        setState(() => _running = false);
+      }
+    }
+  }
+
+  Future<void> _openLightTable() async {
+    final baseUrl = _workerUrlController.text.trim();
+    final cookie = _sessionCookieController.text.trim();
+    if (baseUrl.isEmpty || cookie.isEmpty) {
+      setState(() => _status = "Worker URL and session cookie are required to open Light Table.");
+      return;
+    }
+
+    setState(() {
+      _running = true;
+      _status = "Loading pending burst sets for review...";
+    });
+
+    final reviewClient = ReviewApiClient(baseUrl: baseUrl, sessionCookie: cookie);
+    try {
+      final pending = await reviewClient.fetchPendingClusters();
+      if (!mounted) return;
+      if (pending.isEmpty) {
+        setState(() => _status = "No pending burst sets to review.");
+        return;
+      }
+
+      setState(() => _running = false);
+      final confirmed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => LightTableReviewPage(
+            cluster: pending.first,
+            reviewClient: reviewClient,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (confirmed == true) {
+        setState(() => _status = "Confirmed burst set ${pending.first.title}.");
+      }
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _status = "Review load failed: $err");
+    } finally {
+      reviewClient.close();
       if (mounted) {
         setState(() => _running = false);
       }
@@ -122,6 +233,30 @@ class _ScanHomePageState extends State<ScanHomePage> {
             controller: _deviceIdController,
             decoration: const InputDecoration(labelText: "Device ID"),
           ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _oneDriveTokenController,
+            decoration: const InputDecoration(
+              labelText: "OneDrive Access Token (optional, for execute)",
+            ),
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _gphotosTokenController,
+            decoration: const InputDecoration(
+              labelText: "Google Photos Access Token (optional, for execute)",
+            ),
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _sessionCookieController,
+            decoration: const InputDecoration(
+              labelText: "Review Session Cookie (optional, for Light Table)",
+            ),
+            obscureText: true,
+          ),
           const SizedBox(height: 16),
           SegmentedButton<TargetProvider>(
             segments: const [
@@ -137,7 +272,17 @@ class _ScanHomePageState extends State<ScanHomePage> {
           const SizedBox(height: 20),
           FilledButton(
             onPressed: _running ? null : _runScan,
-            child: Text(_running ? "Scanning..." : "Scan & Submit Bursts"),
+            child: Text(_running ? "Working..." : "Scan & Submit Bursts"),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: _running ? null : _openLightTable,
+            child: const Text("Open Light Table Review"),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: _running ? null : _runExecute,
+            child: const Text("Execute Approved Clusters"),
           ),
           const SizedBox(height: 16),
           Text(_status),
