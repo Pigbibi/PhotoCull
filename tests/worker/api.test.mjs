@@ -500,6 +500,18 @@ test("multi-source mobile clusters submit, filter approved by source/device, and
   assert.equal(odApproved.clusters.length, 1);
   assert.equal(odApproved.clusters[0].id, "cluster-od-1");
 
+  // Unfiltered legacy processor polls must only claim OneDrive clusters (never steal mobile clusters)
+  const legacyApproved = await (
+    await handleRequest(
+      new Request("https://photocull.example/api/processor/approved", {
+        headers: procHeaders,
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(legacyApproved.clusters.length, 1);
+  assert.equal(legacyApproved.clusters[0].id, "cluster-od-1");
+
   // Record generic result from mobile client
   const resultRes = await handleRequest(
     new Request("https://photocull.example/api/processor/clusters/cluster-ios-1/result", {

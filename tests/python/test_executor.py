@@ -292,8 +292,10 @@ class ExecutorTests(unittest.TestCase):
                 return b'{"clusters":[]}'
 
         captured_headers = {}
+        captured_urls = []
 
         def fake_urlopen(req, timeout=30):
+            captured_urls.append(req.full_url)
             captured_headers.update({k.lower(): v for k, v in req.header_items()})
             return FakeResp()
 
@@ -301,6 +303,7 @@ class ExecutorTests(unittest.TestCase):
         with patch("urllib.request.urlopen", side_effect=fake_urlopen):
             res = client.fetch_approved_clusters()
         self.assertEqual(res, [])
+        self.assertEqual(captured_urls, ["https://photocull.example/api/processor/approved?source_type=onedrive"])
         self.assertEqual(captured_headers.get("authorization"), "Bearer tok_123")
         self.assertEqual(captured_headers.get("user-agent"), "PhotoCull-Processor/1.0")
 
@@ -481,8 +484,100 @@ class ExecutorTests(unittest.TestCase):
             )
             self.assertEqual(summary["submitted_clusters"], 1)
             self.assertEqual(summary["submitted_photos"], 2)
+            self.assertEqual(summary["skipped_singletons"], 1)
             self.assertEqual(len(wk.clusters), 1)
             self.assertEqual(len(wk.clusters[0]["photos"]), 2)
+            self.assertEqual(db.get_scanned_item("SINGLE_1")["status"], "skipped_singleton")
+            db.close()
+
+    def test_scan_and_submit_settled_singletons_do_not_livelock_max_items(self) -> None:
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 48), color=(40, 120, 200)).save(buf, format="JPEG")
+        sample_jpeg = buf.getvalue()
+
+        class FakeOneDrive:
+            def __init__(self) -> None:
+                self.downloads: list[str] = []
+
+            def list_photos_recursive(self, _dirs: tuple[str, ...]) -> list[dict]:
+                return [
+                    {
+                        "id": "SOLO_NEW_1",
+                        "name": "solo1.jpg",
+                        "path": "/Pictures/Camera Roll/solo1.jpg",
+                        "size": 1000,
+                        "etag": '"e1"',
+                        "sha256": "",
+                        "created_dt": "2026-12-02T12:00:00Z",
+                    },
+                    {
+                        "id": "SOLO_NEW_2",
+                        "name": "solo2.jpg",
+                        "path": "/Pictures/Camera Roll/solo2.jpg",
+                        "size": 1000,
+                        "etag": '"e2"',
+                        "sha256": "",
+                        "created_dt": "2026-12-02T11:00:00Z",
+                    },
+                    {
+                        "id": "OLDER_BURST_1",
+                        "name": "b1.jpg",
+                        "path": "/Pictures/Camera Roll/b1.jpg",
+                        "size": 1000,
+                        "etag": '"e3"',
+                        "sha256": "",
+                        "created_dt": "2026-12-01T10:00:00Z",
+                    },
+                    {
+                        "id": "OLDER_BURST_2",
+                        "name": "b2.jpg",
+                        "path": "/Pictures/Camera Roll/b2.jpg",
+                        "size": 1000,
+                        "etag": '"e4"',
+                        "sha256": "",
+                        "created_dt": "2026-12-01T10:00:10Z",
+                    },
+                ]
+
+            def download_preview_or_content(self, item_id: str) -> bytes:
+                self.downloads.append(item_id)
+                return sample_jpeg
+
+        class FakeWorker:
+            def __init__(self) -> None:
+                self.clusters: list[dict] = []
+
+            def upload_preview(self, _key: str, _data: bytes) -> dict:
+                return {"ok": True}
+
+            def submit_cluster(self, payload: dict) -> dict:
+                self.clusters.append(payload)
+                return {"ok": True}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "state.sqlite3"
+            db = StateDB(db_path)
+            cfg = Config(
+                **{**_make_cfg(db_path).__dict__, "include_singletons": False, "dhash_max_distance": 16}
+            )
+            od = FakeOneDrive()
+            wk = FakeWorker()
+            now = datetime(2026, 12, 3, 0, 0, tzinfo=timezone.utc)
+
+            # Batch 1 takes the 2 newest singletons; SOLO_NEW_1 is settled and marked skipped_singleton,
+            # while boundary item SOLO_NEW_2 stays discovered so cross-batch bursts are not split.
+            s1 = scan_and_submit(cfg, db, od, wk, since_days=30, max_items=2, max_clusters=5, now_utc=now)
+            self.assertEqual(s1["submitted_clusters"], 0)
+            self.assertEqual(s1["skipped_singletons"], 1)
+            self.assertEqual(db.get_scanned_item("SOLO_NEW_1")["status"], "skipped_singleton")
+            self.assertEqual(db.get_scanned_item("SOLO_NEW_2")["status"], "discovered")
+
+            # Batch 2 skips SOLO_NEW_1 and advances into the older burst instead of livelocking.
+            s2 = scan_and_submit(cfg, db, od, wk, since_days=30, max_items=3, max_clusters=5, now_utc=now)
+            self.assertEqual(s2["skipped_existing"], 1)
+            self.assertEqual(s2["submitted_clusters"], 1)
+            self.assertEqual(s2["submitted_photos"], 2)
+            self.assertEqual(db.get_scanned_item("SOLO_NEW_2")["status"], "skipped_singleton")
             db.close()
 
 
