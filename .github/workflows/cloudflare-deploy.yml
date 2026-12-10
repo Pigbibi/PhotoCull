@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   deploy:
-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/cloudflare-worker-deploy.yml@892f008e0d64332721775f7b2b8d4047c1533d15
+    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/cloudflare-worker-deploy.yml@d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
     permissions:
       contents: read
     with:
@@ -35,11 +35,11 @@ jobs:
   verify:
     needs: deploy
     if: ${{ !inputs.dry_run }}
-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@91499edfc6672416d952e2af462f6d00a489f2d3
+    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
     permissions:
       contents: read
     with:
-      kit_ref: 91499edfc6672416d952e2af462f6d00a489f2d3
+      kit_ref: d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
       environment: web-production
       base_url: ${{ vars.PHOTOCULL_URL }}
       pages_json: '[{"path":"/","selector":"#root"}]'
