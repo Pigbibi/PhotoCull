@@ -24,7 +24,7 @@ npx wrangler secret put GITHUB_CLIENT_ID --config wrangler.local.jsonc
 npx wrangler secret put GITHUB_CLIENT_SECRET --config wrangler.local.jsonc
 npx wrangler secret put SESSION_SECRET --config wrangler.local.jsonc
 npx wrangler secret put PROCESSOR_TOKEN --config wrangler.local.jsonc
-npx wrangler secret put AI_API_KEY --config wrangler.local.jsonc
+npx wrangler secret put GEMINI_API_KEY --config wrangler.local.jsonc
 
 npx wrangler deploy --config wrangler.local.jsonc
 ```
