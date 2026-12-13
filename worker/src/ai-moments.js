@@ -264,13 +264,13 @@ export async function generateMomentsWithAi(
   env,
   fetchImpl = fetch,
 ) {
-  const apiKey = String(env?.AI_API_KEY || "").trim();
+  const apiKey = String(env?.GEMINI_API_KEY || env?.AI_API_KEY || "").trim();
   if (!apiKey) {
     return fallbackMomentsResult(
       count,
       targetCount,
       themeHint,
-      "云端未配置 AI_API_KEY，已生成默认精选供手动微调",
+      "云端未配置 GEMINI_API_KEY，已生成默认精选供手动微调",
       language,
     );
   }

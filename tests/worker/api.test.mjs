@@ -609,7 +609,7 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
   );
   assert.equal(badCount.status, 400);
 
-  // Missing AI_API_KEY fails safe to all keep
+  // Missing GEMINI_API_KEY fails safe to all keep
   const noKeyRes = await handleRequest(
     new Request("https://photocull.example/api/processor/ai-cull", {
       method: "POST",
@@ -634,7 +634,7 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
   const envWithGemini = {
     ...makeEnv(db, r2),
     AI_PROVIDER: "gemini",
-    AI_API_KEY: "test-gemini-key",
+    GEMINI_API_KEY: "test-gemini-key",
     AI_MODEL: "gemini-flash-latest",
     FETCH_IMPL: async () =>
       new Response(
@@ -728,7 +728,7 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
   // Valid Gemini JSON parsed, deduplicated, and topped up to target_count
   const envWithGemini = {
     ...makeEnv(db, r2),
-    AI_API_KEY: "test-gemini-key",
+    GEMINI_API_KEY: "test-gemini-key",
     AI_PROVIDER: "gemini",
     FETCH_IMPL: async () =>
       new Response(

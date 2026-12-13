@@ -9,7 +9,7 @@
   - 在原生灯箱页秒开本地原图确认「保留 / 淘汰」后：淘汰废片调用 Android 11+ 官方 `MediaStore.createTrashRequest` 弹系统回收站安全删除，保留精选通过 `ForegroundService`（`dataSync`）后台静默同步至 **OneDrive + Google Photos**。
   - 内置 **「朋友圈」AI 九宫格与文案生成器**：从近期/精选照片中智能挑出最多 9 张不重复的佳作并按九宫格节奏排布，生成 3 条自然中文文案，一键复制文案并调起系统分享发圈。
 - **云端代理（Cloudflare Worker）**：
-  - 托管 Gemini 多模态视觉评分（`POST /api/processor/ai-cull`）与朋友圈九宫格文案接口（`POST /api/processor/ai-moments`），`AI_API_KEY` 仅保存在 Cloudflare Worker Secret 中，永不打包进手机 APK。
+  - 托管 Gemini 多模态视觉评分（`POST /api/processor/ai-cull`）与朋友圈九宫格文案接口（`POST /api/processor/ai-moments`），`GEMINI_API_KEY` 仅保存在 Cloudflare Worker Secret 中，永不打包进手机 APK。
 
 ## 架构简图
 
@@ -39,7 +39,7 @@ npm run build
 
 - **Google Photos 权限最小化**：仅使用 `https://www.googleapis.com/auth/photoslibrary.appendonly` 上传精选，不读写 Google Photos 历史全库，也不执行云端删除。
 - **防误删兜底**：AI 解析失败或异常时全部默认 `keep`；Android 端仅通过 `MediaStore.createTrashRequest` 移入系统回收站（用户显式确认），绝不静默硬删。
-- **密钥隔离**：`AI_API_KEY` 仅保存在 Cloudflare Worker Secret；手机端 OAuth 凭据与设备 Token 加密保存在 Android 本地。
+- **密钥隔离**：`GEMINI_API_KEY` 仅保存在 Cloudflare Worker Secret；手机端 OAuth 凭据与设备 Token 加密保存在 Android 本地。
 
 ## 可选参考：Web 审片台（`web/`）
 

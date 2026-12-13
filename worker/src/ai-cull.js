@@ -116,9 +116,9 @@ export async function cullBurstWithAi(
   env,
   fetchImpl = fetch,
 ) {
-  const apiKey = String(env?.AI_API_KEY || "").trim();
+  const apiKey = String(env?.GEMINI_API_KEY || env?.AI_API_KEY || "").trim();
   if (!apiKey) {
-    return defaultKeepResult(count, defaultAlbum, "云端未配置 AI_API_KEY，默认保留供人工确认");
+    return defaultKeepResult(count, defaultAlbum, "云端未配置 GEMINI_API_KEY，默认保留供人工确认");
   }
 
   const provider = String(env?.AI_PROVIDER || "gemini").trim().toLowerCase();
