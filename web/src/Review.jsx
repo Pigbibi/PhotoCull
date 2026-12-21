@@ -133,7 +133,7 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
     current.width && current.height ? `${current.width}×${current.height}` : null,
     current.taken_at ? String(current.taken_at).slice(0, 16).replace("T", " ") : null,
     current.camera_model || null,
-    formatBytes(current.size_bytes),
+    current.filename,
   ].filter(Boolean);
 
   return (
@@ -178,8 +178,15 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
           <h2>{current.ai_reason || t.pendingReason}</h2>
           <p>{t.fmtPhotoMeta(photos.indexOf(current) + 1, photos.length, score, current.recommended_action === "keep", formatBytes(current.size_bytes))}</p>
           {techMeta.length > 0 && <p className="exif-strip">{techMeta.join(" · ")}</p>}
-          <p className="filename">{current.filename}</p>
         </div>
+
+        {other && !blocked && (
+          <div className="compare">
+            <Crop photo={current} point={point} caption={caption(current)} onPan={panPoint} />
+            <Crop photo={other} point={point} caption={caption(other)} onPan={panPoint} />
+            <p className="hint">{t.zoomHint}</p>
+          </div>
+        )}
 
         <div className="decide">
           <button type="button" className="keep" aria-pressed={keep} disabled={busy} onClick={() => onDecide(current.id, "keep")}>{t.keep}</button>
@@ -198,14 +205,6 @@ export default function Review({ t, cluster, position, total, draft, busy, forma
             <div><dt><kbd>?</kbd></dt><dd>{t.shortcutsTitle}</dd></div>
           </dl>
         </div>
-
-        {other && !blocked && (
-          <div className="compare">
-            <Crop photo={current} point={point} caption={caption(current)} onPan={panPoint} />
-            <Crop photo={other} point={point} caption={caption(other)} onPan={panPoint} />
-            <p className="hint">{t.zoomHint}</p>
-          </div>
-        )}
 
         <div className="finish">
           <p aria-live="polite">{t.fmtSummary(kept, photos.length - kept, formatBytes(freed))}</p>

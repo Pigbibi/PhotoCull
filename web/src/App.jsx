@@ -10,7 +10,7 @@ import {
 } from "./api.js";
 import Review from "./Review.jsx";
 import StateArt from "./state-art.jsx";
-import ContactSheet from "./ContactSheet.jsx";
+import History from "./History.jsx";
 import SampleSheet from "./SampleSheet.jsx";
 
 const THEME_KEY = "photocull-theme";
@@ -57,10 +57,10 @@ const DICT = {
     trash: "淘汰",
     pendingReason: "待确认",
     recentLogs: "最近同步记录",
-    runSummary: "已处理批次总览",
+    fileDetails: "逐张状态",
+    listSep: "，",
     summaryKept: "保留",
     summaryRejected: "淘汰",
-    summaryGroups: "重复组",
     fmtFrameAlt: (n, filename, keep, score) => `第 ${n} 帧：${filename}，${keep === null ? "待确认" : keep ? "已保留" : "已淘汰"}，AI 评分 ${score}`,
     loadErr: "数据加载失败",
     loadErrTitle: "无法加载数据",
@@ -85,7 +85,7 @@ const DICT = {
     themePrefix: "主题：",
     back: "返回选片",
     albumTarget: "保留的照片存入 Google 相册",
-    keysHint: "← → 切换照片，K 保留，X 淘汰，? 快捷键",
+    keysHint: "← → 切换照片，K 保留，X 淘汰",
     zoomHint: "点击大图选择对比位置",
     confirmSet: "确认本组",
     prevSet: "上一组",
@@ -166,10 +166,10 @@ const DICT = {
     trash: "Reject",
     pendingReason: "Pending review",
     recentLogs: "Recent sync activity",
-    runSummary: "Processed sets overview",
+    fileDetails: "Status by photo",
+    listSep: ", ",
     summaryKept: "kept",
     summaryRejected: "rejected",
-    summaryGroups: "duplicate groups",
     fmtFrameAlt: (n, filename, keep, score) => `Frame ${n}: ${filename}, ${keep === null ? "pending" : keep ? "kept" : "rejected"}, AI score ${score}`,
     loadErr: "Could not load data",
     loadErrTitle: "Could not load your photos",
@@ -194,7 +194,7 @@ const DICT = {
     themePrefix: "Theme: ",
     back: "Back to review",
     albumTarget: "Save kept photos to Google Photos",
-    keysHint: "← → to switch photos, K to keep, X to reject, ? shortcuts",
+    keysHint: "← → to switch photos, K to keep, X to reject",
     zoomHint: "Click the photo to choose the comparison area",
     confirmSet: "Confirm this set",
     prevSet: "Previous set",
@@ -245,38 +245,6 @@ function formatBytes(bytes) {
   const mb = num / (1024 * 1024);
   if (mb < 1024) return `${mb.toFixed(1)} MB`;
   return `${(mb / 1024).toFixed(2)} GB`;
-}
-
-function statusBadge(status, t) {
-  switch (status) {
-    case "approved":
-      return { text: t.stApproved, cls: "warn" };
-    case "executing":
-      return { text: t.stExecuting, cls: "warn" };
-    case "completed":
-      return { text: t.stCompleted, cls: "keep" };
-    case "partial_failed":
-      return { text: t.stPartial, cls: "trash" };
-    default:
-      return { text: t.stPending, cls: "warn" };
-  }
-}
-
-function syncLabel(t, status) {
-  return t[`sync_${status}`] || t.sync_unknown;
-}
-
-function logLabel(t, action) {
-  switch (action) {
-    case "approve":
-      return t.logApprove;
-    case "approve_all":
-      return t.logApproveAll;
-    case "cluster_complete":
-      return t.logClusterComplete;
-    default:
-      return t.logUnknownAction;
-  }
 }
 
 function errorText(err, t, fallback) {
@@ -495,7 +463,6 @@ export default function App() {
       <div className={`topbar-actions${reviewing ? "" : " push"}`}>
         <details className="settings">
           <summary className="pill" aria-label={`${t.appearance}: ${t.langShort} · ${themeLabel}`}>
-            <span aria-hidden="true">🌐</span>
             <span>{t.langShort}</span>
             <span aria-hidden="true">·</span>
             <span>{themeLabel}</span>
@@ -592,43 +559,7 @@ export default function App() {
     );
   } else if (tab === "history") {
     body = (
-      <main id="main" className="history">
-        <h1>{t.tabHistory}</h1>
-        {historyClusters.length > 0 && <ContactSheet t={t} clusters={historyClusters} />}
-        {historyClusters.length === 0 && (
-          <div className="history-empty">
-            <StateArt kind="empty-history" />
-            <p className="hint">{t.emptyHistoryTitle}{lang === "en" ? ". " : "。"}{t.emptyHistoryDesc}</p>
-          </div>
-        )}
-        {historyClusters.map((c) => {
-          const sb = statusBadge(c.status, t);
-          return (
-            <article key={c.id}>
-              <h2>{c.title} <span className={`badge ${sb.cls}`}>{sb.text}</span></h2>
-              <p className="hint">{t.albumLabel}: {c.album_name}</p>
-              <ul>
-                {c.photos.map((p) => (
-                  <li key={p.id}>
-                    <span>{p.filename}</span>
-                    <span>{p.effective_action === "keep" ? t.keep : t.trash} · {t.onedriveLabel} {syncLabel(t, p.onedrive_status)} · {t.gphotosLabel} {syncLabel(t, p.gphotos_status)}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          );
-        })}
-        {activityLogs.length > 0 && (
-          <section>
-            <h2>{t.recentLogs}</h2>
-            <ul>
-              {activityLogs.map((l) => (
-                <li key={l.id}><span>{l.cluster_title || t.logUnknownSet}</span><span>{logLabel(t, l.action)} · {l.outcome === "error" ? t.logError : t.logOk}</span></li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </main>
+      <History t={t} lang={lang} clusters={historyClusters} logs={activityLogs} />
     );
   } else if (!cluster) {
     body = (
