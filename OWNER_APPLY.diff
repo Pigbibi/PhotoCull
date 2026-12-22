@@ -1,0 +1,63 @@
+diff --git a/.github/workflows/cloudflare-deploy.yml b/.github/workflows/cloudflare-deploy.yml
+index 3c96a17..bfea798 100644
+--- a/.github/workflows/cloudflare-deploy.yml
++++ b/.github/workflows/cloudflare-deploy.yml
+@@ -35,11 +35,11 @@ jobs:
+   verify:
+     needs: deploy
+     if: ${{ !inputs.dry_run }}
+-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
++    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@KIT_SHA
+     permissions:
+       contents: read
+     with:
+-      kit_ref: d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
++      kit_ref: KIT_SHA
+       environment: web-production
+       base_url: ${{ vars.PHOTOCULL_URL }}
+       pages_json: '[{"path":"/","selector":"#root"}]'
+diff --git a/.github/workflows/cloudflare-token-health.yml b/.github/workflows/cloudflare-token-health.yml
+index e7a106a..697fe6a 100644
+--- a/.github/workflows/cloudflare-token-health.yml
++++ b/.github/workflows/cloudflare-token-health.yml
+@@ -10,9 +10,11 @@ permissions:
+ 
+ jobs:
+   verify-token:
+-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/cloudflare-token-health.yml@d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
++    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/cloudflare-token-health.yml@KIT_SHA
+     with:
+-      kit_ref: d6d23bc4f1bd2f2b6fafec1ffdf84ea26bbb6c2e
++      environment: web-production
++      kit_ref: KIT_SHA
+       warn_days: 14
+     secrets:
++      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+diff --git a/.github/workflows/live-readonly-verify.yml b/.github/workflows/live-readonly-verify.yml
+index 2ebf12f..a07cf08 100644
+--- a/.github/workflows/live-readonly-verify.yml
++++ b/.github/workflows/live-readonly-verify.yml
+@@ -8,7 +8,7 @@ on:
+         type: string
+         required: true
+       ttl_seconds:
+-        description: Ephemeral read-only session lifetime in seconds (30-600)
++        description: Ephemeral read-only session lifetime in seconds (30-300)
+         type: number
+         required: false
+         default: 300
+@@ -17,11 +17,11 @@ permissions: {}
+ 
+ jobs:
+   verify:
+-    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@91499edfc6672416d952e2af462f6d00a489f2d3
++    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@KIT_SHA
+     permissions:
+       contents: read
+     with:
+-      kit_ref: 91499edfc6672416d952e2af462f6d00a489f2d3
++      kit_ref: KIT_SHA
+       environment: web-production
+       base_url: ${{ inputs.base_url }}
+       pages_json: '[{"path":"/","selector":"#root"}]'
