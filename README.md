@@ -39,6 +39,7 @@ npm run build
 
 - **Google Photos 权限最小化**：仅使用 `https://www.googleapis.com/auth/photoslibrary.appendonly` 上传精选，不读写 Google Photos 历史全库，也不执行云端删除。
 - **防误删兜底**：AI 解析失败或异常时全部默认 `keep`；Android 端仅通过 `MediaStore.createTrashRequest` 移入系统回收站（用户显式确认），绝不静默硬删。
+- **只读验收**：供自动检查登录后页面的只读会话最长 5 分钟，拒绝所有写入；照片换成占位图，文字、文件名、时间和编号由服务器打码。放行字段列在 `worker/src/readonly.js`，未列出的一律不返回。
 - **密钥隔离**：`GEMINI_API_KEY` 仅保存在 Cloudflare Worker Secret；手机端 OAuth 凭据与设备 Token 加密保存在 Android 本地。
 
 ## 可选参考：Web 审片台（`web/`）
