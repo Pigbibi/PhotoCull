@@ -1,3 +1,5 @@
+import { brokerSession } from "./readonly.js";
+
 const SESSION_COOKIE = "photocull_session";
 const READONLY_VERIFY_COOKIE = "__readonly_verify";
 const OAUTH_STATE_COOKIE = "photocull_oauth_state";
@@ -119,7 +121,14 @@ function buildCookieHeader(name, value, { maxAge, isHttps }) {
   return parts.join("; ");
 }
 
+const readonlyViewer = () => ({ login: "readonly-verify", sid: null, readonlyVerify: true });
+
 export async function getReadonlyVerifySession(request, env) {
+  const brokerToken = parseCookies(request.headers.get("Cookie"))[READONLY_VERIFY_COOKIE];
+  if (brokerToken?.startsWith("ed1.")) {
+    return (await brokerSession(brokerToken, new URL(request.url).origin)) ? readonlyViewer() : null;
+  }
+
   const secret = String(env?.VERIFY_SESSION_SECRET || "").trim();
   if (secret.length < 16) return null;
 
@@ -154,7 +163,7 @@ export async function getReadonlyVerifySession(request, env) {
     return null;
   }
 
-  return { login: "readonly-verify", sid: null, readonlyVerify: true };
+  return readonlyViewer();
 }
 
 export async function getSession(request, env) {

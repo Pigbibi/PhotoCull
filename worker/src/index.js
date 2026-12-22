@@ -13,6 +13,7 @@ import {
   upsertClusterFromProcessor,
   VALID_SOURCE_TYPES,
 } from "./db.js";
+import { readonlyResponse } from "./readonly.js";
 
 const SCAN_REQUEST_KEY = "_control/scan-request.json";
 
@@ -32,7 +33,8 @@ async function readJsonBody(request) {
   }
 }
 
-export async function handleRequest(request, env) {
+// `masked` marks the inner call whose answer readonlyResponse masks.
+export async function handleRequest(request, env, masked = false) {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
 
@@ -140,6 +142,9 @@ export async function handleRequest(request, env) {
     const session = await getSession(request, env);
     if (!session) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (session.readonlyVerify && !masked && ["GET", "HEAD"].includes(method)) {
+      return readonlyResponse(url.pathname, () => handleRequest(request, env, true));
     }
     if (session.readonlyVerify && method !== "GET" && method !== "HEAD") {
       return Response.json(
