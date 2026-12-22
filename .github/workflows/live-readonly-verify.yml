@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        description: Live HTTPS origin of PhotoCull to verify (must match Worker APP_ORIGIN)
+        description: Live HTTPS origin to verify (empty uses the PHOTOCULL_URL variable)
         type: string
-        required: true
+        required: false
+        default: ""
       ttl_seconds:
         description: Ephemeral read-only session lifetime in seconds (30-300)
         type: number
@@ -23,7 +24,7 @@ jobs:
     with:
       kit_ref: 2f2c6735f2a844cad2550f0ad6a85174b4c0d354
       environment: web-production
-      base_url: ${{ inputs.base_url }}
+      base_url: ${{ inputs.base_url || vars.PHOTOCULL_URL }}
       pages_json: '[{"path":"/","selector":"#root"}]'
       write_guard_path: /api/clusters/approve-all-recommended
       ttl_seconds: ${{ fromJSON(inputs.ttl_seconds || '300') }}
