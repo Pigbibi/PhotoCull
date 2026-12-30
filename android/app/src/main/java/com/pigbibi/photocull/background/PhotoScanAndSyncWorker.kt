@@ -79,7 +79,7 @@ object SyncPolicy {
  * 1. Incrementally scans new local photos & clusters handheld bursts (dHash + RGB histogram).
  * 2. Waits until a burst or singleton settles (>3 min since latest shot) before scoring/recording.
  * 3. Queues settled singletons directly for cloud backup so no standalone shot is ever missed.
- * 4. Scores settled burst contact sheets via Cloudflare Worker Gemini proxy and posts a review alert.
+ * 4. Scores settled burst contact sheets via Cloudflare Worker AI proxy and posts a review alert.
  * 5. Uploads all confirmed keeps & singletons idempotently to OneDrive + Google Photos.
  * 6. Re-arms ContentUriTrigger so future camera shots are picked up automatically like Google Photos.
  */

@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 
 /**
  * Calls the Cloudflare Worker AI endpoints (`/api/processor/ai-cull` and `/api/processor/ai-moments`)
- * so Gemini API keys never live inside the Android APK. Always falls back safely on errors.
+ * so AI keys never live inside the Android APK. Always falls back safely on errors.
  */
 class AiCullClient(
     private val workerBaseUrl: String,

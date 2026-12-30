@@ -24,10 +24,13 @@ npx wrangler secret put GITHUB_CLIENT_ID --config wrangler.local.jsonc
 npx wrangler secret put GITHUB_CLIENT_SECRET --config wrangler.local.jsonc
 npx wrangler secret put SESSION_SECRET --config wrangler.local.jsonc
 npx wrangler secret put PROCESSOR_TOKEN --config wrangler.local.jsonc
-npx wrangler secret put GEMINI_API_KEY --config wrangler.local.jsonc
+npx wrangler secret put AI_GATEWAY_URL --config wrangler.local.jsonc
+npx wrangler secret put AI_GATEWAY_SECRET --config wrangler.local.jsonc
 
 npx wrangler deploy --config wrangler.local.jsonc
 ```
+
+`AI_GATEWAY_URL` 是中央 AI 网关（[AiTaskService](https://github.com/CodeGovernanceLab/AiTaskService)）的地址；`AI_GATEWAY_SECRET` 与网关为调用方 `photocull` 保存的 `PHOTOCULL_GATEWAY_SECRET` 相同，至少 32 个字符。两者缺一时，照片默认全部保留。
 
 也可以从 `main` 分支运行 GitHub Actions 的 `Cloudflare Workers Deploy`，在 `web-production` Environment 中配置：
 - `CLOUDFLARE_ACCOUNT_ID`
