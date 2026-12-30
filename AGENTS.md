@@ -2,7 +2,7 @@
 
 ## 项目是什么
 
-以 Android 手机为唯一源头的旅拍连拍精选与双云同步工作台：手机端后台静默感知新照片、本地聚类并调用 Cloudflare Worker 云端 Gemini 接口评分；确认后废片通过 Android 系统回收站（`MediaStore.createTrashRequest`）安全删除，保留精选与单张自动同步至 OneDrive 与 Google Photos。
+以 Android 手机为唯一源头的旅拍连拍精选与双云同步工作台：手机端后台静默感知新照片、本地聚类并调用 Cloudflare Worker 中央 AI 网关评分；确认后废片通过 Android 系统回收站（`MediaStore.createTrashRequest`）安全删除，保留精选与单张自动同步至 OneDrive 与 Google Photos。
 
 ## 技术栈
 
@@ -11,7 +11,7 @@
 
 ## 目录
 
-- `worker/` — Cloudflare Worker API（含 `/api/processor/ai-cull` Gemini 代理）与 GitHub OAuth 鉴权
+- `worker/` — Cloudflare Worker API（含 `/api/processor/ai-cull` AI 网关代理）与 GitHub OAuth 鉴权
 - `web/` — 云端审核与状态前端
 - `migrations/` — D1 数据库迁移脚本
 - `android/` — 原生 Android（Kotlin + Compose）客户端（待建/演进）

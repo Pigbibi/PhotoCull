@@ -1,3 +1,5 @@
+import { askAboutImage, gatewayConfigured } from "./ai-gateway.js";
+
 const MAX_COUNT = 24;
 const MAX_TARGET = 9;
 const MAX_BASE64_LENGTH = 4_200_000; // ~3 MiB JPEG
@@ -264,78 +266,19 @@ export async function generateMomentsWithAi(
   env,
   fetchImpl = fetch,
 ) {
-  const apiKey = String(env?.GEMINI_API_KEY || env?.AI_API_KEY || "").trim();
-  if (!apiKey) {
+  if (!gatewayConfigured(env)) {
     return fallbackMomentsResult(
       count,
       targetCount,
       themeHint,
-      "云端未配置 GEMINI_API_KEY，已生成默认精选供手动微调",
+      "云端未配置 AI 网关，已生成默认精选供手动微调",
       language,
     );
   }
 
-  const provider = String(env?.AI_PROVIDER || "gemini").trim().toLowerCase();
-  const model = String(env?.AI_MODEL || "gemini-flash-latest").trim();
-  const baseUrl = String(env?.AI_BASE_URL || "").trim().replace(/\/+$/, "");
-  const prompt = buildMomentsPrompt({ count, targetCount, style, language, themeHint });
-
   try {
-    if (provider === "gemini") {
-      const root = baseUrl || "https://generativelanguage.googleapis.com";
-      const url = `${root}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const resp = await fetchImpl(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: "image/jpeg", data: contactSheetBase64 } },
-              ],
-            },
-          ],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
-      });
-      if (!resp.ok) {
-        return fallbackMomentsResult(count, targetCount, themeHint, "", language);
-      }
-      const data = await resp.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      return parseMomentsResponse(text, count, targetCount, themeHint, language);
-    }
-
-    const root = baseUrl || "https://api.openai.com/v1";
-    const resp = await fetchImpl(`${root}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              {
-                type: "image_url",
-                image_url: { url: `data:image/jpeg;base64,${contactSheetBase64}` },
-              },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!resp.ok) {
-      return fallbackMomentsResult(count, targetCount, themeHint, "", language);
-    }
-    const data = await resp.json();
-    const text = data?.choices?.[0]?.message?.content || "";
+    const prompt = buildMomentsPrompt({ count, targetCount, style, language, themeHint });
+    const text = await askAboutImage(prompt, contactSheetBase64, env, fetchImpl);
     return parseMomentsResponse(text, count, targetCount, themeHint, language);
   } catch {
     return fallbackMomentsResult(count, targetCount, themeHint, "", language);

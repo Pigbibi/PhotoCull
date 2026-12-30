@@ -579,7 +579,18 @@ test("multi-source mobile clusters submit, filter approved by source/device, and
   assert.equal(badTarget.status, 400);
 });
 
-test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fails safe to keep", async () => {
+// Answers like the central AI gateway: first the token, then the chat completion.
+function gatewayFetch(answer, calls = []) {
+  return async (url, init) => {
+    calls.push({ url, headers: init.headers, body: init.body && JSON.parse(init.body) });
+    if (url.endsWith("/v1/token/machine")) {
+      return Response.json({ token: "short-lived-token", expires_at: 0 });
+    }
+    return Response.json({ choices: [{ message: { content: answer } }] });
+  };
+}
+
+test("processor ai-cull endpoint validates payloads, parses the AI answer, and fails safe to keep", async () => {
   const db = createMockD1();
   const r2 = createMockR2();
   const baseEnv = makeEnv(db, r2);
@@ -609,7 +620,7 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
   );
   assert.equal(badCount.status, 400);
 
-  // Missing GEMINI_API_KEY fails safe to all keep
+  // A missing gateway fails safe to all keep
   const noKeyRes = await handleRequest(
     new Request("https://photocull.example/api/processor/ai-cull", {
       method: "POST",
@@ -630,29 +641,16 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
     ["keep", "keep"],
   );
 
-  // Valid Gemini response parses keep/trash, album name, and defaults missing index to keep
-  const envWithGemini = {
+  // Valid gateway response parses keep/trash, album name, and defaults missing index to keep
+  const calls = [];
+  const envWithGateway = {
     ...makeEnv(db, r2),
-    AI_PROVIDER: "gemini",
-    GEMINI_API_KEY: "test-gemini-key",
-    AI_MODEL: "gemini-flash-latest",
-    FETCH_IMPL: async () =>
-      new Response(
-        JSON.stringify({
-          candidates: [
-            {
-              content: {
-                parts: [
-                  {
-                    text: '```json\n{"suggested_album":"京都夜景","picks":[{"index":1,"action":"keep","score":93,"reason":"构图稳定清晰"},{"index":2,"action":"trash","score":41,"reason":"明显抖糊"}]}\n```',
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    AI_GATEWAY_URL: "https://gateway.example/",
+    AI_GATEWAY_SECRET: "test-gateway-secret",
+    FETCH_IMPL: gatewayFetch(
+      '```json\n{"suggested_album":"京都夜景","picks":[{"index":1,"action":"keep","score":93,"reason":"构图稳定清晰"},{"index":2,"action":"trash","score":41,"reason":"明显抖糊"}]}\n```',
+      calls,
+    ),
   };
   const aiRes = await handleRequest(
     new Request("https://photocull.example/api/processor/ai-cull", {
@@ -664,10 +662,19 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
         default_album: "默认相册",
       }),
     }),
-    envWithGemini,
+    envWithGateway,
   );
   assert.equal(aiRes.status, 200);
   const aiJson = await aiRes.json();
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ["https://gateway.example/v1/token/machine", "https://gateway.example/v1/chat/completions"],
+  );
+  assert.equal(calls[0].headers["x-caller-id"], "photocull");
+  assert.equal(calls[0].headers.Authorization, "Bearer test-gateway-secret");
+  assert.equal(calls[1].headers.Authorization, "Bearer short-lived-token");
+  assert.equal(calls[1].body.model, "vision");
+  assert.equal(calls[1].body.messages[0].content[1].image_url.url, "data:image/jpeg;base64,AAAA");
   assert.equal(aiJson.suggested_album, "京都夜景");
   assert.deepEqual(
     aiJson.picks.map((p) => p.action),
@@ -676,7 +683,7 @@ test("processor ai-cull endpoint validates payloads, parses Gemini JSON, and fai
 
   // Upstream failure fails safe to all keep
   const envFail = {
-    ...envWithGemini,
+    ...envWithGateway,
     FETCH_IMPL: async () => new Response("upstream error", { status: 503 }),
   };
   const failRes = await handleRequest(
@@ -725,38 +732,24 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
   );
   assert.equal(badTarget.status, 400);
 
-  // Valid Gemini JSON parsed, deduplicated, and topped up to target_count
-  const envWithGemini = {
+  // Valid gateway JSON parsed, deduplicated, and topped up to target_count
+  const envWithGateway = {
     ...makeEnv(db, r2),
-    GEMINI_API_KEY: "test-gemini-key",
-    AI_PROVIDER: "gemini",
-    FETCH_IMPL: async () =>
-      new Response(
-        JSON.stringify({
-          candidates: [
-            {
-              content: {
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      selected_indices: [12, 3, 12, 99, 5, 1, 8, 2, 7, 10, 4],
-                      best_index: 5,
-                      photo_reasons: { "5": "Golden hour light and sharpest focus", "12": "Clean framing" },
-                      captions: [
-                        "Quiet autumn dusk in Kyoto, kept the best light.",
-                        "Twenty thousand steps and one calm sunset.",
-                        "Late October leaves, just right.",
-                      ],
-                      layout_tip: "Hero sunset centered at #5 with balanced tones.",
-                    }),
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    AI_GATEWAY_URL: "https://gateway.example/",
+    AI_GATEWAY_SECRET: "test-gateway-secret",
+    FETCH_IMPL: gatewayFetch(
+      JSON.stringify({
+        selected_indices: [12, 3, 12, 99, 5, 1, 8, 2, 7, 10, 4],
+        best_index: 5,
+        photo_reasons: { "5": "Golden hour light and sharpest focus", "12": "Clean framing" },
+        captions: [
+          "Quiet autumn dusk in Kyoto, kept the best light.",
+          "Twenty thousand steps and one calm sunset.",
+          "Late October leaves, just right.",
+        ],
+        layout_tip: "Hero sunset centered at #5 with balanced tones.",
+      }),
+    ),
   };
   const okRes = await handleRequest(
     new Request("https://photocull.example/api/processor/ai-moments", {
@@ -771,7 +764,7 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
         theme_hint: "Kyoto autumn",
       }),
     }),
-    envWithGemini,
+    envWithGateway,
   );
   assert.equal(okRes.status, 200);
   const okJson = await okRes.json();
@@ -785,7 +778,7 @@ test("processor ai-moments endpoint picks 9-grid, generates captions, and falls 
 
   // Upstream failure returns localized deterministic evenly spaced fallback without crashing
   const envFail = {
-    ...envWithGemini,
+    ...envWithGateway,
     FETCH_IMPL: async () => new Response("error", { status: 502 }),
   };
   const failRes = await handleRequest(
